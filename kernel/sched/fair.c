@@ -10842,6 +10842,13 @@ static int need_active_balance(struct lb_env *env)
 	    env->src_rq->misfit_task)
 		return 1;
 
+	if ((capacity_of(env->src_cpu) < capacity_of(env->dst_cpu)) &&
+				env->src_rq->cfs.h_nr_running == 1 &&
+				cpu_overutilized(env->src_cpu) &&
+				!cpu_overutilized(env->dst_cpu)) {
+		return 1;
+	}
+
 	if (env->busiest_group_type == group_misfit_task)
 		return 1;
 
