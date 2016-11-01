@@ -210,6 +210,7 @@ enum req_flag_bits {
 				   level) */
 
 	__REQ_RAHEAD,		/* read ahead, can fail anytime */
+	__REQ_BACKGROUND,	/* background IO */
 	__REQ_NR_BITS,		/* stops here */
 };
 
@@ -227,6 +228,7 @@ enum req_flag_bits {
 #define REQ_BARRIER		(1ULL << __REQ_BARRIER)
 #define REQ_NOENCRYPT		(1ULL << __REQ_NOENCRYPT)
 #define REQ_RAHEAD		(1ULL << __REQ_RAHEAD)
+#define REQ_BACKGROUND		(1ULL << __REQ_BACKGROUND)
 
 #define REQ_FAILFAST_MASK \
 	(REQ_FAILFAST_DEV | REQ_FAILFAST_TRANSPORT | REQ_FAILFAST_DRIVER)
