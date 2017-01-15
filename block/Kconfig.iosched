@@ -44,6 +44,12 @@ config IOSCHED_ANXIETY
 		else. When a request comes in, it will use a lighweight
 		selection algorithm to swiftly process the current pending task.
 
+config MQ_IOSCHED_DEADLINE
+	tristate "MQ deadline I/O scheduler"
+	default y
+	---help---
+	  MQ version of the deadline IO scheduler.
+
 config CFQ_GROUP_IOSCHED
 	bool "CFQ Group Scheduling support"
 	depends on IOSCHED_CFQ && BLK_CGROUP
