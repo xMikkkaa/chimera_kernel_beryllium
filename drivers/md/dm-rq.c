@@ -9,6 +9,7 @@
 
 #include <linux/elevator.h> /* for rq_end_sector() */
 #include <linux/blk-mq.h>
+#include <scsi/scsi_request.h>
 
 #define DM_MSG_PREFIX "core-rq"
 
@@ -288,17 +289,17 @@ void dm_end_request(struct request *clone, int error)
 	struct mapped_device *md = tio->md;
 	struct request *rq = tio->orig;
 
-	if (rq->cmd_type == REQ_TYPE_BLOCK_PC) {
+	if (blk_rq_is_scsi(rq)) {
 		rq->errors = clone->errors;
-		rq->resid_len = clone->resid_len;
+		scsi_req(rq)->resid_len = scsi_req(clone)->resid_len;
 
-		if (rq->sense)
+		if (scsi_req(rq)->sense)
 			/*
 			 * We are using the sense buffer of the original
 			 * request.
 			 * So setting the length of the sense data is enough.
 			 */
-			rq->sense_len = clone->sense_len;
+			scsi_req(rq)->sense_len = scsi_req(clone)->sense_len;
 	}
 
 	free_rq_clone(clone);
@@ -536,9 +537,9 @@ static int setup_clone(struct request *clone, struct request *rq,
 	if (r)
 		return r;
 
-	clone->cmd = rq->cmd;
-	clone->cmd_len = rq->cmd_len;
-	clone->sense = rq->sense;
+	scsi_req(clone)->cmd = scsi_req(rq)->cmd;
+	scsi_req(clone)->cmd_len = scsi_req(rq)->cmd_len;
+	scsi_req(clone)->sense = scsi_req(rq)->sense;
 	clone->end_io = end_clone_request;
 	clone->end_io_data = tio;
 
