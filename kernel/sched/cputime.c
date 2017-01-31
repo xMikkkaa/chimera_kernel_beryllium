@@ -45,7 +45,6 @@ static void irqtime_account_delta(struct irqtime *irqtime, u64 delta,
 
 	u64_stats_update_begin(&irqtime->sync);
 	cpustat[idx] += delta;
-	irqtime->total += delta;
 	irqtime->tick_delta += delta;
 	u64_stats_update_end(&irqtime->sync);
 }
