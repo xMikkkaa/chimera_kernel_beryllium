@@ -48,6 +48,7 @@
 #include <linux/parser.h>
 #include <linux/proc_ns.h>
 #include <linux/mount.h>
+#include <linux/sched/clock.h>
 
 #include "internal.h"
 
