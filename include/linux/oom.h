@@ -3,6 +3,7 @@
 
 
 #include <linux/sched/signal.h>
+#include <linux/sched/coredump.h>
 #include <linux/types.h>
 #include <linux/nodemask.h>
 #include <uapi/linux/oom.h>
