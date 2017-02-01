@@ -25,6 +25,7 @@
 #include <linux/sizes.h>
 #include "binder_alloc.h"
 #include "binder_trace.h"
+#include <linux/sched/mm.h>
 
 struct list_lru binder_alloc_lru;
 
