@@ -32,6 +32,7 @@
 #include <linux/tick.h>
 #ifdef CONFIG_SMP
 #include <linux/sched.h>
+#include <linux/sched/topology.h>
 #endif
 #include <trace/events/power.h>
 
