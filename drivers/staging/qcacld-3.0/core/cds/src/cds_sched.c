@@ -36,6 +36,7 @@
 #include <linux/spinlock.h>
 #include <linux/kthread.h>
 #include <linux/cpu.h>
+#include <uapi/linux/sched/types.h>
 #ifdef RX_PERFORMANCE
 #include <linux/sched/types.h>
 #endif

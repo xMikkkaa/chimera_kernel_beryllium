@@ -39,6 +39,7 @@
 #include "glink_core_if.h"
 #include "glink_private.h"
 #include "glink_xprt_if.h"
+#include <uapi/linux/sched/types.h>
 
 #define XPRT_NAME "smem"
 #define FIFO_FULL_RESERVE 8

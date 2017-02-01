@@ -67,6 +67,7 @@
 #include <linux/ratelimit.h>
 #include <linux/syscalls.h>
 #include <linux/task_work.h>
+#include <uapi/linux/sched/types.h>
 
 #include <uapi/linux/types.h>
 #include <uapi/linux/android/binder.h>

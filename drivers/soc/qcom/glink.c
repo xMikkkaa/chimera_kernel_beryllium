@@ -29,6 +29,7 @@
 #include "glink_core_if.h"
 #include "glink_private.h"
 #include "glink_xprt_if.h"
+#include <uapi/linux/sched/types.h>
 
 /* Number of internal IPC Logging log pages */
 #define NUM_LOG_PAGES	10

@@ -47,6 +47,7 @@
 #include "msm_kms.h"
 #include "sde_wb.h"
 #include "dsi_display.h"
+#include <uapi/linux/sched/types.h>
 
 /*
  * MSM driver version:

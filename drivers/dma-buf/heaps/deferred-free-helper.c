@@ -15,6 +15,7 @@
 #include <linux/slab.h>
 #include <linux/swap.h>
 #include <linux/sched.h>
+#include <uapi/linux/sched/types.h>
 
 #include "deferred-free-helper.h"
 

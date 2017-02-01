@@ -141,6 +141,7 @@
 #include <linux/poll.h>
 #include <linux/psi.h>
 #include "sched.h"
+#include <uapi/linux/sched/types.h>
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/psi.h>
