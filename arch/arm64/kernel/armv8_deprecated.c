@@ -13,6 +13,7 @@
 #include <linux/sched.h>
 #include <linux/slab.h>
 #include <linux/sysctl.h>
+#include <linux/sched/signal.h>
 
 #include <asm/cpufeature.h>
 #include <asm/insn.h>

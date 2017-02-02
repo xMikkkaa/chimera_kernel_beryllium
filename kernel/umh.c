@@ -27,6 +27,7 @@
 #include <asm/uaccess.h>
 #include <linux/shmem_fs.h>
 #include <linux/pipe_fs_i.h>
+#include <linux/sched/signal.h>
 
 #include <trace/events/module.h>
 

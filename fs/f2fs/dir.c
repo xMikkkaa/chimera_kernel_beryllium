@@ -13,6 +13,7 @@
 #include "acl.h"
 #include "xattr.h"
 #include <trace/events/f2fs.h>
+#include <linux/sched/signal.h>
 
 static unsigned long dir_blocks(struct inode *inode)
 {

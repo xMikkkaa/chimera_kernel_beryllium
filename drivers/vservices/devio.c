@@ -26,6 +26,7 @@
 #include <linux/poll.h>
 #include <linux/security.h>
 #include <linux/compat.h>
+#include <linux/sched/signal.h>
 
 #include <vservices/types.h>
 #include <vservices/buffer.h>

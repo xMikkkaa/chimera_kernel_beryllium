@@ -28,6 +28,7 @@
 #include <linux/backing-dev.h>
 #include <linux/string.h>
 #include <net/flow.h>
+#include <linux/sched/signal.h>
 
 #define MAX_LSM_EVM_XATTR	2
 

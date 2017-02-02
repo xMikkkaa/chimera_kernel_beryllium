@@ -31,6 +31,7 @@
 #include <linux/delay.h>
 #include <linux/crypto.h>
 #include <crypto/internal/rng.h>
+#include <linux/sched/signal.h>
 
 #include <linux/platform_data/qcom_crypto_device.h>
 

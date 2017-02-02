@@ -35,6 +35,7 @@
 #include <linux/slab.h>
 #include <linux/time.h>
 #include <linux/mutex.h>
+#include <linux/sched/signal.h>
 
 #include <asm/uaccess.h>
 #include <linux/list.h>

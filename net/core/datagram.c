@@ -50,6 +50,7 @@
 #include <linux/slab.h>
 #include <linux/pagemap.h>
 #include <linux/uio.h>
+#include <linux/sched/signal.h>
 
 #include <net/protocol.h>
 #include <linux/skbuff.h>

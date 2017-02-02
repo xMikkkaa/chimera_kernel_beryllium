@@ -24,6 +24,7 @@
 #include "diag_masks.h"
 #include "diag_ipc_logging.h"
 #include "diag_mux.h"
+#include <linux/sched/signal.h>
 
 #define FEATURE_SUPPORTED(x)	((feature_mask << (i * 8)) & (1 << x))
 

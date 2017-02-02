@@ -69,6 +69,7 @@
 #include <net/sock.h>
 #include <net/ip.h>
 #include "slab.h"
+#include <linux/sched/signal.h>
 
 #include <asm/uaccess.h>
 

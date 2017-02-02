@@ -269,6 +269,7 @@
 #include <linux/err.h>
 #include <linux/time.h>
 #include <linux/slab.h>
+#include <linux/sched/signal.h>
 
 #include <net/icmp.h>
 #include <net/inet_common.h>

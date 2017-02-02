@@ -91,6 +91,7 @@
 #include <linux/kcov.h>
 #include <linux/cpufreq_times.h>
 #include <linux/devfreq_boost.h>
+#include <linux/sched/signal.h>
 
 #include <asm/pgtable.h>
 #include <asm/pgalloc.h>

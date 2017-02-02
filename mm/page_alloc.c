@@ -69,6 +69,7 @@
 #include <linux/khugepaged.h>
 #include <linux/psi.h>
 #include <linux/devfreq_boost.h>
+#include <linux/sched/signal.h>
 
 #include <asm/sections.h>
 #include <asm/tlbflush.h>

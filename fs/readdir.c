@@ -18,6 +18,7 @@
 #include <linux/security.h>
 #include <linux/syscalls.h>
 #include <linux/unistd.h>
+#include <linux/sched/signal.h>
 
 #include <asm/uaccess.h>
 

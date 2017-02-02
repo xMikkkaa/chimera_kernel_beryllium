@@ -26,6 +26,7 @@
 #include <linux/slab.h>
 #include "ext4.h"
 #include "xattr.h"
+#include <linux/sched/signal.h>
 
 static int ext4_dx_readdir(struct file *, struct dir_context *);
 

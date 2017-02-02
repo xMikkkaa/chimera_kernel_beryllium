@@ -36,6 +36,7 @@
 #include <linux/frontswap.h>
 #include <linux/swapfile.h>
 #include <linux/export.h>
+#include <linux/sched/signal.h>
 
 #include <asm/pgtable.h>
 #include <asm/tlbflush.h>

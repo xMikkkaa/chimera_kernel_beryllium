@@ -22,6 +22,7 @@
 #include <linux/uaccess.h>
 #include <linux/cgroup.h>
 #include <trace/events/sched.h>
+#include <linux/sched/signal.h>
 
 static DEFINE_SPINLOCK(kthread_create_lock);
 static LIST_HEAD(kthread_create_list);

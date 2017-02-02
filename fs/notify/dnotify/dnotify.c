@@ -25,6 +25,7 @@
 #include <linux/slab.h>
 #include <linux/fdtable.h>
 #include <linux/fsnotify_backend.h>
+#include <linux/sched/signal.h>
 
 int dir_notify_enable __read_mostly = 1;
 

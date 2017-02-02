@@ -29,6 +29,7 @@
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
 
 #include "cgroup-internal.h"
+#include <linux/sched/signal.h>
 
 #include <linux/cred.h>
 #include <linux/errno.h>

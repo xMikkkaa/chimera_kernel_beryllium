@@ -28,6 +28,7 @@
 #include <linux/export.h>
 #include <linux/io.h>
 #include <linux/uio.h>
+#include <linux/sched/signal.h>
 
 #include <linux/uaccess.h>
 

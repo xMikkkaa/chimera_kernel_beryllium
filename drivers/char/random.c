@@ -60,6 +60,7 @@
 #include <asm/irq.h>
 #include <asm/irq_regs.h>
 #include <asm/io.h>
+#include <linux/sched/signal.h>
 
 /*********************************************************************
  *

@@ -21,6 +21,7 @@
 #include <linux/fs.h>
 #include <linux/susfs.h>
 #include "internal.h"
+#include <linux/sched/signal.h>
 
 #include <asm/uaccess.h>
 #include <asm/unistd.h>

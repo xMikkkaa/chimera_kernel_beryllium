@@ -20,6 +20,7 @@
 #include <linux/perf_event.h>
 #include <linux/ctype.h>
 #include <linux/btf_ids.h>
+#include <linux/sched/signal.h>
 
 #include "disasm.h"
 

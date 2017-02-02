@@ -6,6 +6,7 @@
  */
 
 #include "fsverity_private.h"
+#include <linux/sched/signal.h>
 
 #include <crypto/hash.h>
 #include <linux/mount.h>

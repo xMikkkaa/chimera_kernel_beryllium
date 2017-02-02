@@ -24,6 +24,7 @@
 #include <linux/swapops.h>
 #include <linux/mmu_notifier.h>
 #include "internal.h"
+#include <linux/sched/signal.h>
 
 #include <asm/tlb.h>
 

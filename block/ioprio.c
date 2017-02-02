@@ -31,6 +31,7 @@
 #include <linux/syscalls.h>
 #include <linux/security.h>
 #include <linux/pid_namespace.h>
+#include <linux/sched/signal.h>
 
 int set_task_ioprio(struct task_struct *task, int ioprio)
 {

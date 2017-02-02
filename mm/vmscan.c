@@ -28,6 +28,7 @@
 #include <linux/writeback.h>
 #include <linux/blkdev.h>
 #include <linux/buffer_head.h>	/* for try_to_release_page(),
+#include <linux/sched/signal.h>
 					buffer_heads_over_limit */
 #include <linux/mm_inline.h>
 #include <linux/sched/mm.h>

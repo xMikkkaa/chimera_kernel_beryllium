@@ -21,6 +21,7 @@
 #include <linux/slab.h>
 #include <linux/sched.h>
 #include <linux/vmalloc.h>
+#include <linux/sched/signal.h>
 
 #include "page_pool.h"
 #include "deferred-free-helper.h"
