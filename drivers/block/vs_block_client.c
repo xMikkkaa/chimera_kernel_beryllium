@@ -38,6 +38,7 @@
 #include <vservices/service.h>
 #include <vservices/session.h>
 #include <vservices/wait.h>
+#include <linux/sched/signal.h>
 
 /*
  * BLK_DEF_MAX_SECTORS was replaced with the hard-coded number 1024 in 3.19,

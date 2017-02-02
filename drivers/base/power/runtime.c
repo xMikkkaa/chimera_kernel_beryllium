@@ -13,6 +13,7 @@
 #include <linux/pm_wakeirq.h>
 #include <trace/events/rpm.h>
 #include "power.h"
+#include <linux/sched/mm.h>
 
 typedef int (*pm_callback_t)(struct device *);
 

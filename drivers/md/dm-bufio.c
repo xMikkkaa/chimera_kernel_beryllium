@@ -17,6 +17,7 @@
 #include <linux/module.h>
 #include <linux/rbtree.h>
 #include <linux/stacktrace.h>
+#include <linux/sched/mm.h>
 
 #define DM_MSG_PREFIX "bufio"
 

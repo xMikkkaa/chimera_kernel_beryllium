@@ -19,6 +19,7 @@
 #include <linux/nospec.h>
 
 #include <asm/uaccess.h>
+#include <linux/sched/mm.h>
 
 #define DM_MSG_PREFIX "ioctl"
 #define DM_DRIVER_EMAIL "dm-devel@redhat.com"
