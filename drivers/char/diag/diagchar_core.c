@@ -21,6 +21,7 @@
 #include <linux/diagchar.h>
 #include <linux/sched.h>
 #include <linux/ratelimit.h>
+#include <linux/sched/task.h>
 #include <linux/timer.h>
 #include <linux/sched.h>
 #ifdef CONFIG_DIAG_OVER_USB
