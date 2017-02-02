@@ -19,6 +19,7 @@
 #include <linux/delay.h>
 #include <linux/sched.h>
 #include <asm/uaccess.h>
+#include <linux/sched/signal.h>
 
 #undef DEBUG /* undef me for production */
 
