@@ -565,6 +565,8 @@ struct mm_struct {
 #endif /* CONFIG_LRU_GEN */
 };
 
+extern struct mm_struct init_mm;
+
 static inline void mm_init_cpumask(struct mm_struct *mm)
 {
 #ifdef CONFIG_CPUMASK_OFFSTACK
