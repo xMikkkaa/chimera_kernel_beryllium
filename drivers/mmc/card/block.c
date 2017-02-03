@@ -37,6 +37,7 @@
 #include <linux/compat.h>
 #include <linux/pm_runtime.h>
 #include <linux/ioprio.h>
+#include <linux/sched/debug.h>
 #include <linux/idr.h>
 
 #include <linux/mmc/ioctl.h>
