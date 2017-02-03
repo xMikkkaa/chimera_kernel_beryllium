@@ -24,6 +24,7 @@
 #include <linux/cdev.h>
 #include <linux/uaccess.h>
 #include <linux/sched.h>
+#include <linux/signal.h>
 #include <linux/list.h>
 #include <linux/mutex.h>
 #include <linux/io.h>
