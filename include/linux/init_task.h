@@ -106,7 +106,6 @@ extern struct cred init_cred;
 #define INIT_TASK_RCU_TASKS(tsk)
 #endif
 
-extern struct task_group root_task_group;
 
 #ifdef CONFIG_CGROUP_SCHED
 # define INIT_CGROUP_SCHED(tsk)						\
