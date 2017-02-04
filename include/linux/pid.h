@@ -3,6 +3,7 @@
 
 #include <linux/rcupdate.h>
 #include <linux/wait.h>
+#include <linux/rculist.h>
 
 enum pid_type
 {
