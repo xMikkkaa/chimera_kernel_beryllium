@@ -272,7 +272,6 @@ static inline int sched_unisolate_cpu_unlocked(int cpu)
 }
 #endif
 
-extern void update_process_times(int user);
 extern void scheduler_tick(void);
 
 #define	MAX_SCHEDULE_TIMEOUT	LONG_MAX
