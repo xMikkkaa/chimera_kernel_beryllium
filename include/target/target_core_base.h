@@ -9,6 +9,7 @@
 #include <linux/t10-pi.h>
 #include <net/sock.h>
 #include <net/tcp.h>
+#include <linux/completion.h>
 
 #define TARGET_CORE_VERSION		"v5.0"
 
