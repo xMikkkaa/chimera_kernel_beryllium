@@ -49,6 +49,7 @@
 
 #include <asm/uaccess.h>
 #include <linux/sched/signal.h>
+#include <linux/sched/stat.h>
 
 #include <linux/errno.h>
 #include <linux/time.h>

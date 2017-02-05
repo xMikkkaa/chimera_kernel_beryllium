@@ -233,9 +233,6 @@ enum migrate_types {
 	RQ_TO_GROUP,
 };
 
-extern void sched_init(void);
-extern void sched_init_smp(void);
-
 extern cpumask_var_t cpu_isolated_map;
 
 extern int runqueue_is_locked(int cpu);
@@ -275,8 +272,6 @@ static inline int sched_unisolate_cpu_unlocked(int cpu)
 }
 #endif
 
-extern void cpu_init (void);
-extern void trap_init(void);
 extern void update_process_times(int user);
 extern void scheduler_tick(void);
 
