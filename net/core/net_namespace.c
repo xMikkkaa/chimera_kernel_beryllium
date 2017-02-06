@@ -17,6 +17,7 @@
 #include <linux/user_namespace.h>
 #include <linux/net_namespace.h>
 #include <linux/cookie.h>
+#include <linux/sched/task.h>
 
 #include <net/sock.h>
 #include <net/netlink.h>
