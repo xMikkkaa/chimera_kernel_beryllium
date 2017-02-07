@@ -14,6 +14,7 @@
 #include <linux/jiffies.h>
 #include <linux/kobject.h>
 #include <linux/math64.h>
+#include <linux/sched/clock.h>
 
 #include <linux/string.h>
 #include <linux/tick.h>

@@ -33,6 +33,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/moduleparam.h>
 #include <linux/sched.h>
+#include <linux/sched/clock.h>
 #include <linux/cpu_pm.h>
 #include <linux/cpuhotplug.h>
 #include <soc/qcom/pm.h>

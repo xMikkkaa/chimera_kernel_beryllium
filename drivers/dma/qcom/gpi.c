@@ -11,6 +11,7 @@
  */
 
 #include <asm/dma-iommu.h>
+#include <linux/sched/clock.h>
 #include <linux/atomic.h>
 #include <linux/completion.h>
 #include <linux/debugfs.h>

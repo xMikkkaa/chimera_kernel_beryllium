@@ -5,6 +5,7 @@
 #define __LINUX_FILTER_H__
 
 #include <stdarg.h>
+#include <linux/sched/clock.h>
 
 #include <linux/atomic.h>
 #include <linux/refcount.h>

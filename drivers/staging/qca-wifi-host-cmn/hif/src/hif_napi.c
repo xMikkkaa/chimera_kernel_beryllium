@@ -23,6 +23,7 @@
  */
 
 #include <linux/string.h> /* memset */
+#include <linux/sched/clock.h>
 
 /* Linux headers */
 #include <linux/cpumask.h>

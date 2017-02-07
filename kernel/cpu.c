@@ -8,6 +8,7 @@
 #include <linux/init.h>
 #include <linux/notifier.h>
 #include <linux/sched.h>
+#include <linux/sched/clock.h>
 #include <linux/sched/smt.h>
 #include <linux/sched/signal.h>
 #include <linux/sched/hotplug.h>

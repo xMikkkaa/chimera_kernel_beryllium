@@ -36,9 +36,7 @@
 #include <linux/fs.h>
 #include <linux/uaccess.h>
 
-#ifdef NEW_CLOCK_HEADER
 #include <linux/sched/clock.h>
-#endif
 
 #include "include/miniisp.h"
 #include "include/error.h"

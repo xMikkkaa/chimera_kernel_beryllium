@@ -40,6 +40,7 @@
 #include <soc/qcom/smem.h>
 #include <soc/qcom/scm.h>
 #include <asm/cacheflush.h>
+#include <linux/sched/clock.h>
 
 #ifdef CONFIG_ARM64
 /* Outer caches unsupported on ARM64 platforms */

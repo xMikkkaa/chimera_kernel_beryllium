@@ -30,6 +30,7 @@
 #include <linux/cryptohash.h>
 #include <linux/kref.h>
 #include <linux/ktime.h>
+#include <linux/sched/clock.h>
 
 #include <net/inet_connection_sock.h>
 #include <net/inet_timewait_sock.h>

@@ -8,6 +8,7 @@
 #include <linux/sched/topology.h>
 #include <linux/tracepoint.h>
 #include <linux/binfmts.h>
+#include <linux/sched/clock.h>
 
 struct rq;
 
