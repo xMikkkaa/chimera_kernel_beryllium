@@ -49,6 +49,7 @@
 #include <linux/proc_ns.h>
 #include <linux/mount.h>
 #include <linux/sched/clock.h>
+#include <linux/sched/mm.h>
 
 #include "internal.h"
 
