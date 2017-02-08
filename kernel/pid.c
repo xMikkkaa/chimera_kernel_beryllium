@@ -40,6 +40,7 @@
 #include <linux/proc_fs.h>
 #include <linux/anon_inodes.h>
 #include <linux/sched.h>
+#include <linux/sched/task.h>
 
 #define pid_hashfn(nr, ns)	\
 	hash_long((unsigned long)nr + (unsigned long)ns, pidhash_shift)
