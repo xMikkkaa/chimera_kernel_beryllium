@@ -863,7 +863,7 @@ bool blk_rq_merge_ok(struct request *rq, struct bio *bio)
 	return true;
 }
 
-int blk_try_merge(struct request *rq, struct bio *bio)
+enum elv_merge blk_try_merge(struct request *rq, struct bio *bio)
 {
 #ifdef CONFIG_PFK
 	if (blk_rq_dun(rq) || bio_dun(bio))
