@@ -48,6 +48,7 @@
 #include <soc/qcom/boot_stats.h>
 #include <linux/sched/clock.h>
 #include <linux/sched/debug.h>
+#include <linux/sched/task_stack.h>
 
 #include <asm/uaccess.h>
 #include <asm/sections.h>
