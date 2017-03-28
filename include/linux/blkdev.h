@@ -596,6 +596,7 @@ struct request_queue {
 #define QUEUE_FLAG_FAST        29	/* fast block device (e.g. ram based) */
 #define QUEUE_FLAG_INLINECRYPT 30	/* inline encryption support */
 #define QUEUE_FLAG_POLL_STATS  31	/* collecting stats for hybrid polling */
+#define QUEUE_FLAG_REGISTERED  32	/* queue has been registered to a disk */
 
 #define QUEUE_FLAG_DEFAULT	((1 << QUEUE_FLAG_IO_STAT) |		\
 				 (1 << QUEUE_FLAG_STACKABLE)	|	\
