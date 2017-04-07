@@ -592,7 +592,6 @@ struct request_queue {
 #define QUEUE_FLAG_FLUSH_NQ    25	/* flush not queueuable */
 #define QUEUE_FLAG_DAX         26	/* device supports DAX */
 #define QUEUE_FLAG_STATS       27	/* track rq completion times */
-#define QUEUE_FLAG_RESTART     28	/* queue needs restart at completion */
 #define QUEUE_FLAG_FAST        29	/* fast block device (e.g. ram based) */
 #define QUEUE_FLAG_INLINECRYPT 30	/* inline encryption support */
 #define QUEUE_FLAG_POLL_STATS  31	/* collecting stats for hybrid polling */
