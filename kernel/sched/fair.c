@@ -21,6 +21,7 @@
  */
 
 #include <linux/sched/mm.h>
+#include <linux/sched/smt.h>
 #include <linux/sched/topology.h>
 
 #include <linux/latencytop.h>
@@ -6732,6 +6733,9 @@ static int select_idle_core(struct task_struct *p, struct sched_domain *sd, int 
 {
 	struct cpumask *cpus = this_cpu_cpumask_var_ptr(select_idle_mask);
 	int core, cpu;
+
+	if (!sched_smt_active())
+		return -1;
 
 	if (!test_idle_cores(target, false))
 		return -1;
