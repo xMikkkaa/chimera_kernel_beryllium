@@ -123,7 +123,8 @@ retry:
 	memset(req->sense, 0, SCSI_SENSE_BUFFERSIZE);
 	req->sense_len = 0;
 
-	ret = blk_execute_rq(req->q, NULL, req, 1);
+	blk_execute_rq(req->q, NULL, req, 1);
+	ret = req->errors ? -EIO : 0;
 	if (ret == -EIO) {
 		if (req->sense_len > 0) {
 			ret = tur_done(sdev, h->sense);

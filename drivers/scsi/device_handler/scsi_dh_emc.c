@@ -333,7 +333,8 @@ static int send_inquiry_cmd(struct scsi_device *sdev, int page,
 		rq->cmd[1] = 1;
 		rq->cmd[2] = page;
 	}
-	err = blk_execute_rq(sdev->request_queue, NULL, rq, 1);
+	blk_execute_rq(sdev->request_queue, NULL, rq, 1);
+	err = rq->errors ? -EIO : 0;
 	if (err == -EIO) {
 		sdev_printk(KERN_INFO, sdev,
 			    "%s: failed to send %s INQUIRY: %x\n",
@@ -381,7 +382,8 @@ static int send_trespass_cmd(struct scsi_device *sdev,
 	memset(rq->sense, 0, SCSI_SENSE_BUFFERSIZE);
 	rq->sense_len = csdev->senselen = 0;
 
-	err = blk_execute_rq(sdev->request_queue, NULL, rq, 1);
+	blk_execute_rq(sdev->request_queue, NULL, rq, 1);
+	err = rq->errors ? -EIO : 0;
 	if (err == -EIO) {
 		if (rq->sense_len) {
 			err = trespass_endio(sdev, csdev->sense);

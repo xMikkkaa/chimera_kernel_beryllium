@@ -422,7 +422,8 @@ static int submit_inquiry(struct scsi_device *sdev, int page_code,
 	memset(rq->sense, 0, SCSI_SENSE_BUFFERSIZE);
 	rq->sense_len = 0;
 
-	err = blk_execute_rq(q, NULL, rq, 1);
+	blk_execute_rq(q, NULL, rq, 1);
+	err = rq->errors ? -EIO : 0;
 	if (err == -EIO)
 		err = SCSI_DH_IO;
 
@@ -627,7 +628,8 @@ retry:
 		(char *) h->ctlr->array_name, h->ctlr->index,
 		(retry_cnt == RDAC_RETRY_COUNT) ? "queueing" : "retrying");
 
-	err = blk_execute_rq(q, NULL, rq, 1);
+	blk_execute_rq(q, NULL, rq, 1);
+	err = rq->errors ? -EIO : 0;
 	blk_put_request(rq);
 	if (err != SCSI_DH_OK) {
 		err = mode_select_handle_sense(sdev, h->sense);
