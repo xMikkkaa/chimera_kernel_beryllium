@@ -923,8 +923,14 @@ out_busy:
 	return BLK_MQ_RQ_QUEUE_BUSY;
 }
 
+static void blkif_complete_rq(struct request *rq)
+{
+	blk_mq_end_request(rq, rq->errors);
+}
+
 static struct blk_mq_ops blkfront_mq_ops = {
 	.queue_rq = blkif_queue_rq,
+	.complete = blkif_complete_rq,
 };
 
 static void blkif_set_queue_limits(struct blkfront_info *info)
@@ -1656,7 +1662,8 @@ static irqreturn_t blkif_interrupt(int irq, void *dev_id)
 				queue_flag_clear(QUEUE_FLAG_DISCARD, rq);
 				queue_flag_clear(QUEUE_FLAG_SECERASE, rq);
 			}
-			blk_mq_complete_request(req, error);
+			req->errors = error;
+			blk_mq_complete_request(req);
 			break;
 		case BLKIF_OP_FLUSH_DISKCACHE:
 		case BLKIF_OP_WRITE_BARRIER:
@@ -1686,7 +1693,8 @@ static irqreturn_t blkif_interrupt(int irq, void *dev_id)
 					"Bad return from blkdev data request: %#x\n",
 					bret.status);
 
-			blk_mq_complete_request(req, error);
+			req->errors = error;
+			blk_mq_complete_request(req);
 			break;
 		default:
 			BUG();

@@ -138,12 +138,11 @@ static void nbd_end_request(struct nbd_cmd *cmd)
 {
 	struct nbd_device *nbd = cmd->nbd;
 	struct request *req = blk_mq_rq_from_pdu(cmd);
-	int error = req->errors ? -EIO : 0;
 
 	dev_dbg(nbd_to_dev(nbd), "request %p: %s\n", cmd,
-		error ? "failed" : "done");
+		req->errors ? "failed" : "done");
 
-	blk_mq_complete_request(req, error);
+	blk_mq_complete_request(req);
 }
 
 /*
@@ -887,8 +886,14 @@ static int nbd_init_request(void *data, struct request *rq,
 	return 0;
 }
 
+static void nbd_complete_rq(struct request *req)
+{
+	blk_mq_end_request(req, req->errors ? -EIO : 0);
+}
+
 static struct blk_mq_ops nbd_mq_ops = {
 	.queue_rq	= nbd_queue_rq,
+	.complete	= nbd_complete_rq,
 	.init_request	= nbd_init_request,
 	.timeout	= nbd_xmit_timeout,
 };
