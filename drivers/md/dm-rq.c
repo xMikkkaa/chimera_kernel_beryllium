@@ -290,7 +290,7 @@ void dm_end_request(struct request *clone, int error)
 	struct request *rq = tio->orig;
 
 	if (blk_rq_is_scsi(rq)) {
-		rq->errors = clone->errors;
+		scsi_req(rq)->result = scsi_req(clone)->result;
 		scsi_req(rq)->resid_len = scsi_req(clone)->resid_len;
 
 		if (scsi_req(rq)->sense)
