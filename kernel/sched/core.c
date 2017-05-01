@@ -8100,7 +8100,7 @@ find_first_cpu_bit(struct task_struct *p, const cpumask_t *search_cpus,
 			*env->avoid_prev_cpu_last = jiffies;
 			*avoid_prev_cpu = true;
 
-			cpumask_copy(&tmpmask, sched_group_cpus(sg_target));
+			cpumask_copy(&tmpmask, sched_group_span(sg_target));
 			cpumask_andnot(&tmpmask, &tmpmask, cpu_isolated_mask);
 
 			i = cpumask_next(*env->rotate_cpu_start, &tmpmask);
