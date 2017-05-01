@@ -10143,7 +10143,7 @@ static int group_balance_cpu_not_isolated(struct sched_group *sg)
 {
 	cpumask_t cpus;
 
-	cpumask_and(&cpus, sched_group_cpus(sg), sched_group_mask(sg));
+	cpumask_and(&cpus, sched_group_cpus(sg), group_balance_mask(sg));
 	cpumask_andnot(&cpus, &cpus, cpu_isolated_mask);
 	return cpumask_first(&cpus);
 }
@@ -10153,7 +10153,6 @@ static int active_load_balance_cpu_stop(void *data);
 static int should_we_balance(struct lb_env *env)
 {
 	struct sched_group *sg = env->sd->groups;
-	struct cpumask *sg_mask;
 	int cpu, balance_cpu = -1;
 
 	/*
@@ -10163,9 +10162,8 @@ static int should_we_balance(struct lb_env *env)
 	if (env->idle == CPU_NEWLY_IDLE)
 		return 1;
 
-	sg_mask = sched_group_mask(sg);
 	/* Try to find first idle cpu */
-	for_each_cpu_and(cpu, sg_mask, env->cpus) {
+	for_each_cpu_and(cpu, group_balance_mask(sg), env->cpus) {
 		if (!idle_cpu(cpu) || cpu_isolated(cpu))
 			continue;
 
