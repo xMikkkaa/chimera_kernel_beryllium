@@ -23,10 +23,6 @@
 #define static_branch_enable_cpuslocked(x) static_branch_enable(x)
 #define static_branch_disable_cpuslocked(x) static_branch_disable(x)
 
-/* 4.9 has memalloc_noio, no memalloc_noreclaim. */
-#define memalloc_noreclaim_save() memalloc_noio_save()
-#define memalloc_noreclaim_restore(x) memalloc_noio_restore(x)
-
 /* 4.9 arm64 is 3-level: fold p4d onto pgd. */
 #ifndef p4d_t
 #define p4d_t pgd_t
