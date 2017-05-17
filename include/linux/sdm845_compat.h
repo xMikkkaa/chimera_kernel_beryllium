@@ -60,4 +60,12 @@
 #define pud_index(addr) (((addr) >> PUD_SHIFT) & (PTRS_PER_PUD - 1))
 #endif
 
+/* 4.13 renamed uuid_be to uuid_t and relabelled the helpers; uuid_be_index
+ * and uuid_index hold the same mapping, so the calls are interchangeable.
+ */
+#define uuid_t uuid_be
+#define uuid_parse(uuid, u) uuid_be_to_bin((uuid), (u))
+#define uuid_equal(u1, u2) (uuid_be_cmp(*(u1), *(u2)) == 0)
+#define uuid_copy(dst, src) memcpy((dst), (src), sizeof(uuid_t))
+
 #endif /* _SDM845_COMPAT_H */
