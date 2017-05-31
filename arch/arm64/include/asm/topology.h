@@ -41,8 +41,8 @@ extern unsigned long cpufreq_scale_max_freq_capacity(struct sched_domain *sd, in
 #define arch_scale_min_freq_capacity cpufreq_scale_min_freq_capacity
 extern unsigned long cpufreq_scale_min_freq_capacity(struct sched_domain *sd, int cpu);
 #endif
-#define arch_scale_cpu_capacity arch_scale_cpu_capacity
-extern unsigned long arch_scale_cpu_capacity(struct sched_domain *sd, int cpu);
+#define arch_scale_cpu_capacity topology_get_cpu_scale
+extern unsigned long topology_get_cpu_scale(struct sched_domain *sd, int cpu);
 
 #define arch_update_cpu_capacity update_cpu_power_capacity
 extern void update_cpu_power_capacity(int cpu);
