@@ -597,6 +597,7 @@ struct request_queue {
 #define QUEUE_FLAG_INLINECRYPT 30	/* inline encryption support */
 #define QUEUE_FLAG_POLL_STATS  31	/* collecting stats for hybrid polling */
 #define QUEUE_FLAG_REGISTERED  32	/* queue has been registered to a disk */
+#define QUEUE_FLAG_SCSI_PASSTHROUGH 33	/* queue supports SCSI commands */
 
 #define QUEUE_FLAG_DEFAULT	((1 << QUEUE_FLAG_IO_STAT) |		\
 				 (1 << QUEUE_FLAG_STACKABLE)	|	\
@@ -690,6 +691,8 @@ static inline void queue_flag_clear(unsigned int flag, struct request_queue *q)
 #define blk_queue_fast(q)	test_bit(QUEUE_FLAG_FAST, &(q)->queue_flags)
 #define blk_queue_inlinecrypt(q) \
 	test_bit(QUEUE_FLAG_INLINECRYPT, &(q)->queue_flags)
+#define blk_queue_scsi_passthrough(q)	\
+	test_bit(QUEUE_FLAG_SCSI_PASSTHROUGH, &(q)->queue_flags)
 
 #define blk_noretry_request(rq) \
 	((rq)->cmd_flags & (REQ_FAILFAST_DEV|REQ_FAILFAST_TRANSPORT| \
