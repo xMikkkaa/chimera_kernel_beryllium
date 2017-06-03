@@ -903,7 +903,7 @@ static void bow_write(struct work_struct *work)
 		submit_bio(bio);
 	} else {
 		DMERR("Write failure with error %d", -ret);
-		bio->bi_error = ret;
+		bio->bi_status = errno_to_blk_status(ret);
 		bio_endio(bio);
 	}
 }
@@ -935,7 +935,7 @@ static int handle_sector0(struct bow_context *bc, struct bio *bio)
 					       fs_bio_set);
 		if (!split) {
 			DMERR("Failed to split bio");
-			bio->bi_error = -ENOMEM;
+			bio->bi_status = errno_to_blk_status(-ENOMEM);
 			bio_endio(bio);
 			return DM_MAPIO_SUBMITTED;
 		}
@@ -1034,7 +1034,7 @@ static int remove_trim(struct bow_context *bc, struct bio *bio)
 int remap_unless_illegal_trim(struct bow_context *bc, struct bio *bio)
 {
 	if (!bc->forward_trims && bio_op(bio) == REQ_OP_DISCARD) {
-		bio->bi_error = -EINVAL;
+		bio->bi_status = errno_to_blk_status(-EINVAL);
 		bio_endio(bio);
 		return DM_MAPIO_SUBMITTED;
 	} else {

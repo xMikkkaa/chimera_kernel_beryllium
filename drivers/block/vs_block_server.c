@@ -551,7 +551,7 @@ static void vs_block_server_read_done(struct bio *bio)
 {
 	unsigned long flags;
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 3, 0)
-	int err = bio->bi_error;
+	int err = blk_status_to_errno(bio->bi_status);
 #endif
 	struct block_server_request *req = container_of(bio,
 			struct block_server_request, bio);
@@ -626,7 +626,7 @@ static int vs_block_submit_read(struct block_server *server,
 
 	if (err) {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 3, 0)
-		bio->bi_error = err;
+		bio->bi_status = errno_to_blk_status(err);
 		bio_endio(bio);
 #else
 		bio_endio(bio, err);
@@ -707,7 +707,7 @@ static int vs_block_server_io_req_read(struct vs_server_block_state *state,
 		req->mbuf = NULL;
 	} else if (IS_ERR(req->mbuf)) {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 3, 0)
-		bio->bi_error = PTR_ERR(req->mbuf);
+		bio->bi_status = errno_to_blk_status(PTR_ERR(req->mbuf));
 		bio_endio(bio);
 #else
 		bio_endio(bio, PTR_ERR(req->mbuf));
@@ -790,7 +790,7 @@ static void vs_block_server_write_done(struct bio *bio)
 {
 	unsigned long flags;
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 3, 0)
-	int err = bio->bi_error;
+	int err = blk_status_to_errno(bio->bi_status);
 #endif
 	struct block_server_request *req = container_of(bio,
 			struct block_server_request, bio);
@@ -939,7 +939,7 @@ static int vs_block_server_io_req_write(struct vs_server_block_state *state,
 
 fail_bio:
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 3, 0)
-	bio->bi_error = err;
+	bio->bi_status = errno_to_blk_status(err);
 	bio_endio(bio);
 #else
 	bio_endio(bio, err);

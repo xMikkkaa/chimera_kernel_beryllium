@@ -460,7 +460,7 @@ fail_lock_client:
 fail_get_client:
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 3, 0)
 	if (err < 0) {
-		bio->bi_error = err;
+		bio->bi_status = errno_to_blk_status(err);
 		bio_endio(bio);
 	}
 #else
@@ -815,7 +815,7 @@ static int vs_block_client_ack_read(struct vs_client_block_state *state,
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 3, 0)
 	if (err < 0)
-		bio->bi_error = err;
+		bio->bi_status = errno_to_blk_status(err);
 	bio_endio(bio);
 #else
 	bio_endio(bio, err);
@@ -896,7 +896,7 @@ static int vs_block_client_nack_io(struct vs_client_block_state *state,
 		return -EPROTO;
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 3, 0)
-	bio->bi_error = block_client_vs_to_linux_error(err);
+	bio->bi_status = errno_to_blk_status(block_client_vs_to_linux_error(err));
 	bio_endio(bio);
 #else
 	bio_endio(bio, block_client_vs_to_linux_error(err));
