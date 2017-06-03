@@ -74,7 +74,7 @@ typedef void (*dm_release_clone_request_fn) (struct request *clone);
 typedef int (*dm_endio_fn) (struct dm_target *ti,
 			    struct bio *bio, int error);
 typedef int (*dm_request_endio_fn) (struct dm_target *ti,
-				    struct request *clone, int error,
+				    struct request *clone, blk_status_t error,
 				    union map_info *map_context);
 
 typedef void (*dm_presuspend_fn) (struct dm_target *ti);
@@ -597,6 +597,7 @@ extern struct ratelimit_state dm_ratelimit_state;
 #define DM_MAPIO_REMAPPED	1
 #define DM_MAPIO_REQUEUE	DM_ENDIO_REQUEUE
 #define DM_MAPIO_DELAY_REQUEUE	3
+#define DM_MAPIO_KILL		4
 
 #define dm_sector_div64(x, y)( \
 { \
@@ -648,7 +649,7 @@ static inline unsigned long to_bytes(sector_t n)
  *-----------------------------------------------------------------
  */
 void dm_dispatch_request(struct request *rq);
-void dm_kill_unmapped_request(struct request *rq, int error);
-void dm_end_request(struct request *clone, int error);
+void dm_kill_unmapped_request(struct request *rq, blk_status_t error);
+void dm_end_request(struct request *clone, blk_status_t error);
 
 #endif	/* _LINUX_DEVICE_MAPPER_H */

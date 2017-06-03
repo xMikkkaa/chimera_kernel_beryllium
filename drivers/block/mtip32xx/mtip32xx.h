@@ -352,6 +352,7 @@ struct mtip_cmd {
 	int retries; /* The number of retries left for this command. */
 
 	int direction; /* Data transfer direction */
+	blk_status_t status;
 };
 
 /* Structure used to describe a port. */
