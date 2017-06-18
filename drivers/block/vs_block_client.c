@@ -431,7 +431,7 @@ vs_block_client_make_request(struct request_queue *q, struct bio *bio)
 	}
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 3, 0)
-	blk_queue_split(q, &bio, q->bio_split);
+	blk_queue_split(q, &bio);
 #endif
 
 	if (!vs_state_lock_safe(&client->client)) {
