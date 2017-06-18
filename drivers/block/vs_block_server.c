@@ -1111,7 +1111,8 @@ vs_block_server_alloc(struct vs_service_device *service)
 				VSERVICE_BLOCK_IO_READ_MAX_PENDING +
 				VSERVICE_BLOCK_IO_WRITE_MAX_PENDING),
 			offsetof(struct block_server_request, bio),
-			BIOSET_NEED_BVECS);
+			BIOSET_NEED_BVECS |
+			BIOSET_NEED_RESCUER);
 	if (!server->bioset) {
 		dev_err(&service->dev,
 			"Failed to allocate bioset for service %s\n",
