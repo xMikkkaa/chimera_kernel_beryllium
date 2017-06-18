@@ -37,7 +37,7 @@ static struct bio_set *f2fs_bioset;
 
 int __init f2fs_init_bioset(void)
 {
-	f2fs_bioset = bioset_create(F2FS_BIO_POOL_SIZE, 0);
+	f2fs_bioset = bioset_create(F2FS_BIO_POOL_SIZE, 0, BIOSET_NEED_BVECS);
 	if (!f2fs_bioset)
 		return -ENOMEM;
 	return 0;
