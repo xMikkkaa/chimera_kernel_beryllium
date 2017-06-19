@@ -849,6 +849,8 @@ static int swim_floppy_init(struct swim_priv *swd)
 		goto exit_put_disks;
 	}
 
+	blk_queue_bounce_limit(swd->queue, BLK_BOUNCE_HIGH);
+
 	for (drive = 0; drive < swd->floppy_count; drive++) {
 		swd->unit[drive].disk->flags = GENHD_FL_REMOVABLE;
 		swd->unit[drive].disk->major = FLOPPY_MAJOR;

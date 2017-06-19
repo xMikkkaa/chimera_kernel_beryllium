@@ -972,6 +972,8 @@ static int __init pcd_init(void)
 		return -ENOMEM;
 	}
 
+	blk_queue_bounce_limit(pcd_queue, BLK_BOUNCE_HIGH);
+
 	for (unit = 0, cd = pcd; unit < PCD_UNITS; unit++, cd++) {
 		if (cd->present) {
 			register_cdrom(&cd->info);

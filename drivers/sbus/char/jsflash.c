@@ -577,6 +577,8 @@ static int jsfd_init(void)
 		goto out;
 	}
 
+	blk_queue_bounce_limit(jsf_queue, BLK_BOUNCE_HIGH);
+
 	for (i = 0; i < JSF_MAX; i++) {
 		struct gendisk *disk = jsfd_disk[i];
 		if ((i & JSF_PART_MASK) >= JSF_NPART) continue;

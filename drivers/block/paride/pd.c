@@ -925,6 +925,8 @@ static int __init pd_init(void)
 
 	blk_queue_max_hw_sectors(pd_queue, cluster);
 
+	blk_queue_bounce_limit(pd_queue, BLK_BOUNCE_HIGH);
+
 	if (register_blkdev(major, name))
 		goto out2;
 

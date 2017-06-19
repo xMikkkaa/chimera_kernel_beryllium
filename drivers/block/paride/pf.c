@@ -982,6 +982,8 @@ static int __init pf_init(void)
 
 	blk_queue_max_segments(pf_queue, cluster);
 
+	blk_queue_bounce_limit(pf_queue, BLK_BOUNCE_HIGH);
+
 	for (pf = units, unit = 0; unit < PF_UNITS; pf++, unit++) {
 		struct gendisk *disk = pf->disk;
 
