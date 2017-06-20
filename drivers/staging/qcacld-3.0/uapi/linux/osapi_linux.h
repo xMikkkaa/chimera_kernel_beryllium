@@ -94,7 +94,7 @@ typedef struct timer_list A_TIMER;
 #ifndef wait_event_interruptible_timeout
 #define __wait_event_interruptible_timeout(wq, condition, ret)		\
 	do {									\
-		wait_queue_t __wait;						\
+		wait_queue_entry_t __wait;						\
 		init_waitqueue_entry(&__wait, current);				\
 									\
 		add_wait_queue(&wq, &__wait);					\
