@@ -436,8 +436,7 @@ int ide_cd_queue_pc(ide_drive_t *drive, const unsigned char *cmd,
 		bool delay = false;
 
 		rq = blk_get_request(drive->queue, write, __GFP_RECLAIM);
-		scsi_req_init(rq);
-		memcpy(scsi_req(rq)->cmd, cmd, BLK_MAX_CDB);
+			memcpy(scsi_req(rq)->cmd, cmd, BLK_MAX_CDB);
 		rq->cmd_type = REQ_TYPE_ATA_PC;
 		rq->rq_flags |= rq_flags;
 		rq->timeout = timeout;
