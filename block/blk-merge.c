@@ -733,6 +733,13 @@ static struct request *attempt_merge(struct request_queue *q,
 	if (crypto_not_mergeable(req->bio, next->bio))
 		return 0;
 	/*
+	 * Don't allow merge of different write hints, or for a hint with
+	 * non-hint IO.
+	 */
+	if (req->write_hint != next->write_hint)
+		return NULL;
+
+	/*
 	 * If we are allowed to merge, then append bio list
 	 * from next to rq and release next. merge_requests_fn
 	 * will have updated segment counts, update sector
@@ -853,6 +860,14 @@ bool blk_rq_merge_ok(struct request *rq, struct bio *bio)
 
 	if (crypto_not_mergeable(rq->bio, bio))
 		return false;
+
+	/*
+	 * Don't allow merge of different write hints, or for a hint with
+	 * non-hint IO.
+	 */
+	if (rq->write_hint != bio->bi_write_hint)
+		return false;
+
 	return true;
 }
 
