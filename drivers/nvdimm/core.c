@@ -316,10 +316,10 @@ void __nd_iostat_start(struct bio *bio, unsigned long *start)
 	int cpu = part_stat_lock();
 
 	*start = jiffies;
-	part_round_stats(cpu, &disk->part0);
+	part_round_stats(disk->queue, cpu, &disk->part0);
 	part_stat_inc(cpu, &disk->part0, ios[rw]);
 	part_stat_add(cpu, &disk->part0, sectors[rw], bio_sectors(bio));
-	part_inc_in_flight(&disk->part0, rw);
+	part_inc_in_flight(disk->queue, &disk->part0, rw);
 	part_stat_unlock();
 }
 EXPORT_SYMBOL(__nd_iostat_start);
@@ -332,8 +332,8 @@ void nd_iostat_end(struct bio *bio, unsigned long start)
 	int cpu = part_stat_lock();
 
 	part_stat_add(cpu, &disk->part0, ticks[rw], duration);
-	part_round_stats(cpu, &disk->part0);
-	part_dec_in_flight(&disk->part0, rw);
+	part_round_stats(disk->queue, cpu, &disk->part0);
+	part_dec_in_flight(disk->queue, &disk->part0, rw);
 	part_stat_unlock();
 }
 EXPORT_SYMBOL(nd_iostat_end);
