@@ -138,7 +138,7 @@ static void *__bpf_map_area_alloc(u64 size, int numa_node, bool mmapable)
 	 * It has been observed that higher order allocation requests done by
 	 * vmalloc with __GFP_NORETRY being set might fail due to not trying
 	 * to reclaim memory from the page cache, thus we set
-	 * __GFP_REPEAT to avoid such situations.
+	 * __GFP_RETRY_MAYFAIL to avoid such situations.
 	 */
 
 	const gfp_t flags = __GFP_NOWARN | __GFP_ZERO;
@@ -157,10 +157,10 @@ static void *__bpf_map_area_alloc(u64 size, int numa_node, bool mmapable)
 	if (mmapable) {
 		BUG_ON(!PAGE_ALIGNED(size));
 		return vmalloc_user_node_flags(size, numa_node, GFP_KERNEL |
-					       __GFP_REPEAT | flags);
+					       __GFP_RETRY_MAYFAIL | flags);
 	}
 	return __vmalloc_node_flags_caller(size, numa_node,
-					   GFP_KERNEL | __GFP_REPEAT |
+					   GFP_KERNEL | __GFP_RETRY_MAYFAIL |
 					   flags, __builtin_return_address(0));
 }
 
