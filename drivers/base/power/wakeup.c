@@ -540,7 +540,7 @@ static void wakeup_source_activate(struct wakeup_source *ws)
 	 * active wakeup source should bring the system
 	 * out of PM_SUSPEND_FREEZE state
 	 */
-	freeze_wake();
+	s2idle_wake();
 
 	ws->active = true;
 	ws->active_count++;
@@ -905,7 +905,7 @@ bool pm_wakeup_pending(void)
 void pm_system_wakeup(void)
 {
 	pm_abort_suspend = true;
-	freeze_wake();
+	s2idle_wake();
 }
 EXPORT_SYMBOL_GPL(pm_system_wakeup);
 
