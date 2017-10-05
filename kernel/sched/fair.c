@@ -6885,7 +6885,7 @@ static inline int find_idlest_cpu(struct sched_domain *sd, struct task_struct *p
 {
 	int wu = sd_flag & SD_BALANCE_WAKE;
 	int cas_cpu = -1;
-	int new_cpu = cpu;
+	int new_cpu = prev_cpu;
 
 	if (wu) {
 		schedstat_inc(p->se.statistics.nr_wakeups_cas_attempts);
@@ -6915,7 +6915,7 @@ static inline int find_idlest_cpu(struct sched_domain *sd, struct task_struct *p
 		}
 
 		new_cpu = find_idlest_group_cpu(group, p, cpu);
-		if (new_cpu == cpu) {
+		if (new_cpu == -1 || new_cpu == cpu) {
 			/* Now try balancing at a lower domain level of cpu */
 			sd = sd->child;
 			continue;
