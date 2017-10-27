@@ -50,6 +50,7 @@
 #include <linux/moduleparam.h>
 #include <linux/kthread.h>
 #include <linux/tick.h>
+#include <linux/sched/isolation.h>
 
 #define CREATE_TRACE_POINTS
 
