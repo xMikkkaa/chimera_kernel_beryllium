@@ -347,7 +347,7 @@ scale_freq_capacity(const cpumask_t *cpus, unsigned long cur_freq,
 		 cpumask_pr_args(cpus), cur_freq, max_freq, scale);
 }
 
-unsigned long cpufreq_scale_freq_capacity(struct sched_domain *sd, int cpu)
+unsigned long cpufreq_scale_freq_capacity(int cpu)
 {
 	return per_cpu(freq_scale, cpu);
 }

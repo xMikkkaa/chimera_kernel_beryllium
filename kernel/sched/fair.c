@@ -3206,7 +3206,7 @@ accumulate_sum(u64 delta, int cpu, struct sched_avg *sa,
 	u32 contrib = (u32)delta; /* p == 0 -> delta < 1024 */
 	u64 periods;
 
-	scale_freq = arch_scale_freq_capacity(NULL, cpu);
+	scale_freq = arch_scale_freq_capacity(cpu);
 	scale_cpu = arch_scale_cpu_capacity(NULL, cpu);
 	trace_sched_contrib_scale_f(cpu, scale_freq, scale_cpu);
 
@@ -5953,7 +5953,7 @@ bool sched_is_energy_aware(void)
 unsigned long capacity_curr_of(int cpu)
 {
 	return cpu_rq(cpu)->cpu_capacity_orig *
-	       arch_scale_freq_capacity(NULL, cpu)
+	       arch_scale_freq_capacity(cpu)
 	       >> SCHED_CAPACITY_SHIFT;
 }
 
