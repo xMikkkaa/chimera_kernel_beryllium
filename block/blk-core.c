@@ -2102,6 +2102,21 @@ static inline bool should_fail_request(struct hd_struct *part,
 
 #endif /* CONFIG_FAIL_MAKE_REQUEST */
 
+static inline bool bio_check_ro(struct bio *bio, struct hd_struct *part)
+{
+	if (part->policy && op_is_write(bio_op(bio))) {
+		char b[BDEVNAME_SIZE];
+
+		printk(KERN_ERR
+		       "generic_make_request: Trying to write "
+			"to read-only block-device %s (partno %d)\n",
+			bdevname(bio->bi_bdev, b), part->partno);
+		return true;
+	}
+
+	return false;
+}
+
 /*
  * Check whether this bio extends beyond the end of the device.
  */
@@ -2159,7 +2174,6 @@ generic_make_request_checks(struct bio *bio)
 	 * For a REQ_NOWAIT based request, return -EOPNOTSUPP
 	 * if queue is not a request based queue.
 	 */
-
 	if ((bio->bi_opf & REQ_NOWAIT) && !queue_is_rq_based(q))
 		goto not_supported;
 
@@ -2167,6 +2181,9 @@ generic_make_request_checks(struct bio *bio)
 	if (should_fail_request(part, bio->bi_iter.bi_size) ||
 	    should_fail_request(&part_to_disk(part)->part0,
 				bio->bi_iter.bi_size))
+		goto end_io;
+
+	if (unlikely(bio_check_ro(bio, bio->bi_bdev->bd_part)))
 		goto end_io;
 
 	/*
