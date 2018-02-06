@@ -35,6 +35,9 @@
 #include <linux/blk-cgroup.h>
 #include <linux/psi.h>
 #include <linux/debugfs.h>
+#include <linux/bpf.h>
+#include <linux/error-injection.h>
+
 #define CREATE_TRACE_POINTS
 #include <trace/events/block.h>
 
@@ -2118,6 +2121,17 @@ static inline bool bio_check_ro(struct bio *bio, struct hd_struct *part)
 	return false;
 }
 
+static noinline int should_fail_bio(struct bio *bio)
+{
+	struct hd_struct *part = bio->bi_bdev->bd_part;
+
+	if (should_fail_request(part, bio->bi_iter.bi_size) ||
+	    should_fail_request(&part_to_disk(part)->part0, bio->bi_iter.bi_size))
+		return -EIO;
+	return 0;
+}
+ALLOW_ERROR_INJECTION(should_fail_bio);
+
 /*
  * Check whether this bio extends beyond the end of the device.
  */
@@ -2154,7 +2168,6 @@ generic_make_request_checks(struct bio *bio)
 	int nr_sectors = bio_sectors(bio);
 	blk_status_t status = BLK_STS_IOERR;
 	char b[BDEVNAME_SIZE];
-	struct hd_struct *part;
 
 	might_sleep();
 
@@ -2178,10 +2191,7 @@ generic_make_request_checks(struct bio *bio)
 	if ((bio->bi_opf & REQ_NOWAIT) && !queue_is_rq_based(q))
 		goto not_supported;
 
-	part = bio->bi_bdev->bd_part;
-	if (should_fail_request(part, bio->bi_iter.bi_size) ||
-	    should_fail_request(&part_to_disk(part)->part0,
-				bio->bi_iter.bi_size))
+	if (should_fail_bio(bio))
 		goto end_io;
 
 	if (unlikely(bio_check_ro(bio, bio->bi_bdev->bd_part)))
