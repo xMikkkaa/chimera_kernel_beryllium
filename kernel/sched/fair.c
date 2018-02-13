@@ -6883,6 +6883,19 @@ skip_spare:
 	    ((this_runnable_load < (min_runnable_load + imbalance)) &&
 			(100*this_avg_load < imbalance_scale*min_avg_load)))
 		return NULL;
+
+	/*
+	 * When comparing groups across NUMA domains, it's possible for the
+	 * local domain to be very lightly loaded relative to the remote
+	 * domains but "imbalance" skews the comparison making remote CPUs
+	 * look much more favourable. When considering cross-domain, add
+	 * imbalance to the runnable load on the remote node and consider
+	 * staying local.
+	 */
+	if ((sd->flags & SD_NUMA) &&
+	    min_runnable_load + imbalance >= this_runnable_load)
+		return NULL;
+
 	return idlest;
 }
 
