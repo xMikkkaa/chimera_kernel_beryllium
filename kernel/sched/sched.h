@@ -836,10 +836,6 @@ struct rq {
 #endif /* CONFIG_SMP */
 	unsigned long nohz_flags;
 #endif /* CONFIG_NO_HZ_COMMON */
-#ifdef CONFIG_NO_HZ_FULL
-	unsigned long last_sched_tick;
-#endif
-
 #ifdef CONFIG_CPU_QUIET
 	/* time-based average load */
 	u64 nr_last_stamp;
@@ -1955,13 +1951,6 @@ static inline void sub_nr_running(struct rq *rq, unsigned count)
 #define add_nr_running __add_nr_running
 #define sub_nr_running __sub_nr_running
 #endif
-
-static inline void rq_last_tick_reset(struct rq *rq)
-{
-#ifdef CONFIG_NO_HZ_FULL
-	rq->last_sched_tick = jiffies;
-#endif
-}
 
 extern void activate_task(struct rq *rq, struct task_struct *p, int flags);
 extern void deactivate_task(struct rq *rq, struct task_struct *p, int flags);
