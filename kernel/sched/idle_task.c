@@ -3,10 +3,9 @@
 /*
  * idle-task scheduling class.
  *
- * (NOTE: these are not related to SCHED_IDLE tasks which are
+ * (NOTE: these are not related to SCHED_IDLE batch scheduling tasks which are
  *  handled in sched/fair.c)
  */
-
 #ifdef CONFIG_SMP
 static int
 select_task_rq_idle(struct task_struct *p, int cpu, int sd_flag, int flags)
