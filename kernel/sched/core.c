@@ -7631,3 +7631,5 @@ find_first_cpu_bit(struct task_struct *p, const cpumask_t *search_cpus,
 	return i;
 }
 #endif
+
+#undef CREATE_TRACE_POINTS
