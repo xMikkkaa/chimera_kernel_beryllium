@@ -2134,31 +2134,7 @@ out_unlock:
 	return BLK_QC_T_NONE;
 }
 
-/*
- * If bio->bi_dev is a partition, remap the location
- */
-static inline void blk_partition_remap(struct bio *bio)
-{
-	struct block_device *bdev = bio->bi_bdev;
-
-	/*
-	 * Zone reset does not include bi_size so bio_sectors() is always 0.
-	 * Include a test for the reset op code and perform the remap if needed.
-	 */
-	if (bdev != bdev->bd_contains &&
-	    (bio_sectors(bio) || bio_op(bio) == REQ_OP_ZONE_RESET)) {
-		struct hd_struct *p = bdev->bd_part;
-
-		bio->bi_iter.bi_sector += p->start_sect;
-		bio->bi_bdev = bdev->bd_contains;
-
-		trace_block_bio_remap(bdev_get_queue(bio->bi_bdev), bio,
-				      bdev->bd_dev,
-				      bio->bi_iter.bi_sector - p->start_sect);
-	}
-}
-
-static void handle_bad_sector(struct bio *bio)
+static void handle_bad_sector(struct bio *bio, sector_t maxsector)
 {
 	char b[BDEVNAME_SIZE];
 
@@ -2167,7 +2143,7 @@ static void handle_bad_sector(struct bio *bio)
 			bdevname(bio->bi_bdev, b),
 			bio->bi_opf,
 			(unsigned long long)bio_end_sector(bio),
-			(long long)(i_size_read(bio->bi_bdev->bd_inode) >> 9));
+			(long long)maxsector);
 }
 
 #ifdef CONFIG_FAIL_MAKE_REQUEST
@@ -2232,34 +2208,54 @@ static noinline int should_fail_bio(struct bio *bio)
 ALLOW_ERROR_INJECTION(should_fail_bio);
 
 /*
- * Check whether this bio extends beyond the end of the device.
+ * Check whether this bio extends beyond the end of the device or partition.
+ * This may well happen - the kernel calls bread() without checking the size of
+ * the device, e.g., when mounting a file system.
  */
-static inline int bio_check_eod(struct bio *bio, unsigned int nr_sectors)
+static inline int bio_check_eod(struct bio *bio, sector_t maxsector)
 {
-	sector_t maxsector;
+	unsigned int nr_sectors = bio_sectors(bio);
 
-	if (!nr_sectors)
-		return 0;
-
-	/* Test device or partition size, when known. */
-	maxsector = i_size_read(bio->bi_bdev->bd_inode) >> 9;
-	if (maxsector) {
-		sector_t sector = bio->bi_iter.bi_sector;
-
-		if (maxsector < nr_sectors || maxsector - nr_sectors < sector) {
-			/*
-			 * This may well happen - the kernel calls bread()
-			 * without checking the size of the device, e.g., when
-			 * mounting a device.
-			 */
-			handle_bad_sector(bio);
-			return 1;
-		}
+	if (nr_sectors && maxsector &&
+	    (nr_sectors > maxsector ||
+	     bio->bi_iter.bi_sector > maxsector - nr_sectors)) {
+		handle_bad_sector(bio, maxsector);
+		return -EIO;
 	}
-
 	return 0;
 }
 
+/*
+ * Remap block n of partition p to block n+start(p) of the disk.
+ */
+static inline int blk_partition_remap(struct bio *bio)
+{
+	struct block_device *bdev = bio->bi_bdev;
+	struct hd_struct *p = bdev->bd_part;
+	int ret = -EIO;
+
+	if (p == &bdev->bd_disk->part0)
+		return 0;
+	if (unlikely(should_fail_request(p, bio->bi_iter.bi_size)))
+		return ret;
+	if (unlikely(bio_check_ro(bio, p)))
+		return ret;
+
+	/*
+	 * Zone reset does not include bi_size so bio_sectors() is always 0.
+	 * Include a test for the reset op code and perform the remap if needed.
+	 */
+	if (bio_sectors(bio) || bio_op(bio) == REQ_OP_ZONE_RESET) {
+		if (bio_check_eod(bio, part_nr_sects_read(p)))
+			return ret;
+		bio->bi_iter.bi_sector += p->start_sect;
+		bio->bi_bdev = bdev->bd_contains;
+		trace_block_bio_remap(bdev_get_queue(bio->bi_bdev), bio,
+				      bdev->bd_dev,
+				      bio->bi_iter.bi_sector - p->start_sect);
+	}
+	return 0;
+}
 static noinline_for_stack bool
 generic_make_request_checks(struct bio *bio)
 {
@@ -2269,9 +2265,6 @@ generic_make_request_checks(struct bio *bio)
 	char b[BDEVNAME_SIZE];
 
 	might_sleep();
-
-	if (bio_check_eod(bio, nr_sectors))
-		goto end_io;
 
 	q = bdev_get_queue(bio->bi_bdev);
 	if (unlikely(!q)) {
@@ -2293,17 +2286,16 @@ generic_make_request_checks(struct bio *bio)
 	if (should_fail_bio(bio))
 		goto end_io;
 
-	if (unlikely(bio_check_ro(bio, bio->bi_bdev->bd_part)))
-		goto end_io;
-
-	/*
-	 * If this device has partitions, remap block n
-	 * of partition p to block n+start(p) of the disk.
-	 */
-	blk_partition_remap(bio);
-
-	if (bio_check_eod(bio, nr_sectors))
-		goto end_io;
+	if (bio->bi_bdev->bd_part != &bio->bi_bdev->bd_disk->part0) {
+		if (unlikely(blk_partition_remap(bio)))
+			goto end_io;
+	} else {
+		if (unlikely(bio_check_ro(bio, bio->bi_bdev->bd_part)))
+			goto end_io;
+		if (unlikely(bio_check_eod(bio,
+					   get_capacity(bio->bi_bdev->bd_disk))))
+			goto end_io;
+	}
 
 	/*
 	 * Filter flush bio's early so that make_request based
