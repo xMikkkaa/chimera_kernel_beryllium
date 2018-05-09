@@ -240,7 +240,7 @@ static int virtblk_get_id(struct gendisk *disk, char *id_str)
 	struct request *req;
 	int err;
 
-	req = blk_get_request(q, READ, GFP_KERNEL);
+	req = blk_get_request(q, READ, 0);
 	if (IS_ERR(req))
 		return PTR_ERR(req);
 	req->cmd_type = REQ_TYPE_DRV_PRIV;

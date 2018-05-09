@@ -1571,7 +1571,7 @@ static struct request *_make_request(struct request_queue *q, bool has_write,
 	int ret;
 
 	req = blk_get_request(q, has_write ? REQ_OP_SCSI_OUT : REQ_OP_SCSI_IN,
-			flags);
+			flags & __GFP_DIRECT_RECLAIM ? 0 : BLK_MQ_REQ_NOWAIT);
 	if (IS_ERR(req))
 		return req;
 

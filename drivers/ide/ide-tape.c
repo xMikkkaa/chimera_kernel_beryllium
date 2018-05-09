@@ -853,7 +853,7 @@ static int idetape_queue_rw_tail(ide_drive_t *drive, int cmd, int size)
 	BUG_ON(cmd != REQ_IDETAPE_READ && cmd != REQ_IDETAPE_WRITE);
 	BUG_ON(size < 0 || size % tape->blk_size);
 
-	rq = blk_get_request(drive->queue, READ, __GFP_RECLAIM);
+	rq = blk_get_request(drive->queue, READ, 0);
 	rq->cmd_type = REQ_TYPE_DRV_PRIV;
 	scsi_req(rq)->cmd[13] = cmd;
 	rq->rq_disk = tape->disk;

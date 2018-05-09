@@ -268,7 +268,7 @@ static struct request *get_rdac_req(struct scsi_device *sdev,
 	struct request *rq;
 	struct request_queue *q = sdev->request_queue;
 
-	rq = blk_get_request(q, rw, GFP_NOIO);
+	rq = blk_get_request(q, rw, 0);
 
 	if (IS_ERR(rq)) {
 		sdev_printk(KERN_INFO, sdev,
