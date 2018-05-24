@@ -64,11 +64,11 @@ enum {
 };
 
 static int submit_queues;
-module_param(submit_queues, int, S_IRUGO);
+module_param(submit_queues, int, 0444);
 MODULE_PARM_DESC(submit_queues, "Number of submission queues");
 
 static int home_node = NUMA_NO_NODE;
-module_param(home_node, int, S_IRUGO);
+module_param(home_node, int, 0444);
 MODULE_PARM_DESC(home_node, "Home node for the device");
 
 static int queue_mode = NULL_Q_MQ;
@@ -98,23 +98,23 @@ static const struct kernel_param_ops null_queue_mode_param_ops = {
 	.get	= param_get_int,
 };
 
-device_param_cb(queue_mode, &null_queue_mode_param_ops, &queue_mode, S_IRUGO);
+device_param_cb(queue_mode, &null_queue_mode_param_ops, &queue_mode, 0444);
 MODULE_PARM_DESC(queue_mode, "Block interface to use (0=bio,1=rq,2=multiqueue)");
 
 static int gb = 250;
-module_param(gb, int, S_IRUGO);
+module_param(gb, int, 0444);
 MODULE_PARM_DESC(gb, "Size in GB");
 
 static int bs = 512;
-module_param(bs, int, S_IRUGO);
+module_param(bs, int, 0444);
 MODULE_PARM_DESC(bs, "Block size (in bytes)");
 
 static int nr_devices = 2;
-module_param(nr_devices, int, S_IRUGO);
+module_param(nr_devices, int, 0444);
 MODULE_PARM_DESC(nr_devices, "Number of devices to register");
 
 static bool use_lightnvm;
-module_param(use_lightnvm, bool, S_IRUGO);
+module_param(use_lightnvm, bool, 0444);
 MODULE_PARM_DESC(use_lightnvm, "Register as a LightNVM device");
 
 static int irqmode = NULL_IRQ_SOFTIRQ;
@@ -130,19 +130,19 @@ static const struct kernel_param_ops null_irqmode_param_ops = {
 	.get	= param_get_int,
 };
 
-device_param_cb(irqmode, &null_irqmode_param_ops, &irqmode, S_IRUGO);
+device_param_cb(irqmode, &null_irqmode_param_ops, &irqmode, 0444);
 MODULE_PARM_DESC(irqmode, "IRQ completion handler. 0-none, 1-softirq, 2-timer");
 
 static unsigned long completion_nsec = 10000;
-module_param(completion_nsec, ulong, S_IRUGO);
+module_param(completion_nsec, ulong, 0444);
 MODULE_PARM_DESC(completion_nsec, "Time in ns to complete a request in hardware. Default: 10,000ns");
 
 static int hw_queue_depth = 64;
-module_param(hw_queue_depth, int, S_IRUGO);
+module_param(hw_queue_depth, int, 0444);
 MODULE_PARM_DESC(hw_queue_depth, "Queue depth for each hardware queue. Default: 64");
 
 static bool use_per_node_hctx = false;
-module_param(use_per_node_hctx, bool, S_IRUGO);
+module_param(use_per_node_hctx, bool, 0444);
 MODULE_PARM_DESC(use_per_node_hctx, "Use per-node allocation for hardware context queues. Default: false");
 
 static void put_tag(struct nullb_queue *nq, unsigned int tag)
