@@ -2436,7 +2436,9 @@ blk_qc_t generic_make_request(struct bio *bio)
 			flags = 0;
 			if (bio->bi_opf & REQ_NOWAIT)
 				flags = BLK_MQ_REQ_NOWAIT;
-			if (blk_queue_enter(q, flags) < 0) {
+			if (bio_flagged(bio, BIO_QUEUE_ENTERED)) {
+				blk_queue_enter_live(q);
+			} else if (blk_queue_enter(q, flags) < 0) {
 				enter_succeeded = false;
 				q = NULL;
 			}
