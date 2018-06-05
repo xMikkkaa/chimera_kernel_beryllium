@@ -11234,6 +11234,9 @@ static int need_active_balance(struct lb_env *env)
 	if (env->busiest_group_type == group_misfit_task)
 		return 1;
 
+	if (env->busiest_group_type == group_overloaded && env->src_rq->misfit_task_load)
+		return 1;
+
 	return unlikely(sd->nr_balance_failed >
 			sd->cache_nice_tries + NEED_ACTIVE_BALANCE_THRESHOLD);
 }
