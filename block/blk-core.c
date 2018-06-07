@@ -2236,11 +2236,11 @@ static inline int blk_partition_remap(struct bio *bio)
 		if (bio_check_eod(bio, part_nr_sects_read(p)))
 			return ret;
 		bio->bi_iter.bi_sector += p->start_sect;
-		bio->bi_bdev = bdev->bd_contains;
-		trace_block_bio_remap(bdev_get_queue(bio->bi_bdev), bio,
+		trace_block_bio_remap(bdev_get_queue(bdev->bd_contains), bio,
 				      bdev->bd_dev,
 				      bio->bi_iter.bi_sector - p->start_sect);
 	}
+	bio->bi_bdev = bdev->bd_contains;
 	return 0;
 }
 static noinline_for_stack bool
