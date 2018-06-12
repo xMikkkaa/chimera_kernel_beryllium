@@ -107,7 +107,7 @@ static void async_pf_execute(struct work_struct *work)
 	 */
 	smp_mb();
 	if (swait_active(&vcpu->wq))
-		swake_up(&vcpu->wq);
+		swake_up_one(&vcpu->wq);
 
 	mmput(mm);
 	kvm_put_kvm(vcpu->kvm);
