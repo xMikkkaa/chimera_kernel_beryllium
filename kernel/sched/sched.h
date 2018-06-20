@@ -1346,7 +1346,8 @@ init_numa_balancing(unsigned long clone_flags, struct task_struct *p)
 {
 }
 #endif /* CONFIG_NUMA_BALANCING */
-extern int migrate_swap(struct task_struct *cur, struct task_struct *p);
+extern int migrate_swap(struct task_struct *cur, struct task_struct *p,
+			int target_cpu, int curr_cpu);
 
 #ifdef CONFIG_SMP
 
