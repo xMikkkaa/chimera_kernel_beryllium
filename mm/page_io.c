@@ -320,6 +320,7 @@ int __swap_writepage(struct page *page, struct writeback_control *wbc,
 		bio_set_op_attrs(bio, REQ_OP_WRITE, REQ_SYNC | REQ_SWAP);
 	else
 		bio_set_op_attrs(bio, REQ_OP_WRITE, REQ_SWAP);
+	bio_associate_blkcg_from_page(bio, page);
 	count_vm_event(PSWPOUT);
 	set_page_writeback(page);
 	unlock_page(page);
