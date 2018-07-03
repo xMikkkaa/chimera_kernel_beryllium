@@ -317,9 +317,9 @@ int __swap_writepage(struct page *page, struct writeback_control *wbc,
 		goto out;
 	}
 	if (wbc->sync_mode == WB_SYNC_ALL)
-		bio_set_op_attrs(bio, REQ_OP_WRITE, REQ_SYNC);
+		bio_set_op_attrs(bio, REQ_OP_WRITE, REQ_SYNC | REQ_SWAP);
 	else
-		bio_set_op_attrs(bio, REQ_OP_WRITE, 0);
+		bio_set_op_attrs(bio, REQ_OP_WRITE, REQ_SWAP);
 	count_vm_event(PSWPOUT);
 	set_page_writeback(page);
 	unlock_page(page);
