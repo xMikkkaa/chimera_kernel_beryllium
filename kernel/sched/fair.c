@@ -11406,8 +11406,8 @@ static void nohz_balancer_kick(struct rq *rq)
 	if (time_before(now, nohz.next_balance))
 		goto out;
 
-	if (rq->nr_running >= 2 &&
-	    (!energy_aware() || cpu_overutilized(cpu))) {
+	if (rq->misfit_task_load ||
+	    (rq->nr_running >= 2 && (!energy_aware() || cpu_overutilized(cpu)))) {
 		flags = NOHZ_KICK_MASK;
 		goto out;
 	}
