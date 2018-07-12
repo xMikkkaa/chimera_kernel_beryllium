@@ -218,4 +218,5 @@ source "drivers/halls/Kconfig"
 
 source "drivers/opp/Kconfig"
 
+source "drivers/energy_model/Kconfig"
 endmenu
