@@ -590,7 +590,7 @@ asmlinkage __visible void __init start_kernel(void)
 	softirq_init();
 	timekeeping_init();
 	time_init();
-/*
+	/*
 	 * For best initial stack canary entropy, prepare it after:
 	 * - setup_arch() for any UEFI RNG entropy and boot cmdline access
 	 * - timekeeping_init() for ktime entropy used in random_init()
@@ -600,7 +600,6 @@ asmlinkage __visible void __init start_kernel(void)
 	random_init(command_line);
 	boot_init_stack_canary();
 
-	sched_clock_init();
 	printk_nmi_init();
 	perf_event_init();
 	profile_init();
@@ -646,6 +645,7 @@ asmlinkage __visible void __init start_kernel(void)
 	numa_policy_init();
 	if (late_time_init)
 		late_time_init();
+	sched_clock_init();
 	calibrate_delay();
 	pidmap_init();
 	anon_vma_init();
