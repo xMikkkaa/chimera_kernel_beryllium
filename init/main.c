@@ -77,7 +77,7 @@
 #include <linux/ptrace.h>
 #include <linux/blkdev.h>
 #include <linux/elevator.h>
-#include <linux/sched_clock.h>
+#include <linux/sched/clock.h>
 #include <linux/sched/task.h>
 #include <linux/sched/task_stack.h>
 #include <linux/context_tracking.h>
@@ -590,8 +590,7 @@ asmlinkage __visible void __init start_kernel(void)
 	softirq_init();
 	timekeeping_init();
 	time_init();
-
-	/*
+/*
 	 * For best initial stack canary entropy, prepare it after:
 	 * - setup_arch() for any UEFI RNG entropy and boot cmdline access
 	 * - timekeeping_init() for ktime entropy used in random_init()
@@ -601,7 +600,7 @@ asmlinkage __visible void __init start_kernel(void)
 	random_init(command_line);
 	boot_init_stack_canary();
 
-	sched_clock_postinit();
+	sched_clock_init();
 	printk_nmi_init();
 	perf_event_init();
 	profile_init();
