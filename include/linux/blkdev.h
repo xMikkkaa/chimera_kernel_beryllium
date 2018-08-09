@@ -25,8 +25,6 @@
 #include <linux/percpu-refcount.h>
 #include <linux/refcount.h>
 #include <linux/scatterlist.h>
-#include <linux/seqlock.h>
-#include <linux/u64_stats_sync.h>
 
 struct module;
 struct scsi_ioctl_command;
