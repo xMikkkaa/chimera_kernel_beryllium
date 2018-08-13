@@ -14,6 +14,10 @@
 #define __MINIDUMP_H
 
 #define MAX_NAME_LENGTH		12
+
+/* default value for clients not using any id */
+#define MINIDUMP_DEFAULT_ID	UINT_MAX
+
 /* md_region -  Minidump table entry
  * @name:	Entry name, Minidump will dump binary with this name.
  * @id:		Entry ID, used only for SDI dumps.
@@ -56,5 +60,12 @@ static inline int msm_minidump_add_region(const struct md_region *entry)
 }
 static inline bool msm_minidump_enabled(void) { return false; }
 static inline void dump_stack_minidump(u64 sp) {}
+#endif
+
+#ifdef CONFIG_QCOM_DYN_MINIDUMP_STACK
+/* Update current stack of this cpu in Minidump table. */
+extern void update_md_current_stack(void *data);
+#else
+static inline void update_md_current_stack(void *data) {}
 #endif
 #endif
