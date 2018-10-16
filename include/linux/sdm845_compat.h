@@ -31,6 +31,9 @@
 #define memalloc_noreclaim_save() memalloc_noio_save()
 #define memalloc_noreclaim_restore(x) memalloc_noio_restore(x)
 
+/* 4.19 EM v2 uses map_util_freq() from <linux/sched/cpufreq.h>, absent in 4.9. */
+#define map_util_freq(util, freq, cap) (((freq) + ((freq) >> 2)) * (util) / (cap))
+
 /* 4.9 arm64 is 3-level: fold p4d onto pgd. */
 #ifndef p4d_t
 #define p4d_t pgd_t
