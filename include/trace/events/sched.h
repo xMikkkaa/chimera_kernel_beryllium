@@ -973,9 +973,9 @@ TRACE_EVENT(sched_cpu_hotplug,
 /*
  * Tracepoint for load balancing:
  */
-#if NR_CPUS > 32
-#error "Unsupported NR_CPUS for lb tracepoint."
-#endif
+#if NR_CPUS > BITS_PER_LONG
+#define trace_sched_load_balance(...)
+#else
 TRACE_EVENT(sched_load_balance,
 
 	TP_PROTO(int cpu, enum cpu_idle_type idle, int balance,
@@ -1019,6 +1019,7 @@ TRACE_EVENT(sched_load_balance,
 		  __entry->imbalance, __entry->env_flags, __entry->ld_moved,
 		  __entry->balance_interval)
 );
+#endif /* NR_CPUS > BITS_PER_LONG */
 
 DECLARE_EVENT_CLASS(sched_process_template,
 
