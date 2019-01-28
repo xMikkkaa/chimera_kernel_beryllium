@@ -35,6 +35,6 @@ static inline unsigned long map_util_freq(unsigned long util,
 }
 #endif /* CONFIG_CPU_FREQ */
 
-extern DEFINE_PER_CPU_READ_MOSTLY(int, sched_load_boost);
+DECLARE_PER_CPU_READ_MOSTLY(int, sched_load_boost);
 
 #endif /* _LINUX_SCHED_CPUFREQ_H */
