@@ -3219,7 +3219,7 @@ static inline bool rt_boost_on_big(void)
 
 static inline bool is_full_throttle_boost(void)
 {
-	return sched_boost() == FULL_THROTTLE_BOOST ? true : false;
+	return sched_boost() == FULL_THROTTLE_BOOST;
 }
 extern void sched_boost_parse_dt(void);
 extern void clear_ed_task(struct task_struct *p, struct rq *rq);
