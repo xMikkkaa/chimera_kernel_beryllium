@@ -11323,9 +11323,11 @@ static struct sched_group *find_busiest_group(struct lb_env *env)
 		 /* TODO: don't assume same energy cpus are in same domain */
 		energy_local = cpu_max_power_cost(cpu_local);
 		energy_busiest = cpu_max_power_cost(cpu_busiest);
-		if (energy_local > energy_busiest) {
+		if ((sds.busiest->group_weight > 1) &&
+		    energy_local > energy_busiest) {
 			goto out_balanced;
-		} else if (energy_local == energy_busiest) {
+		} else if (energy_local == energy_busiest ||
+			   asym_cap_siblings(cpu_local, cpu_busiest)) {
 			if (cpu_rq(cpu_busiest)->nr_running < 2)
 				goto out_balanced;
 		}
