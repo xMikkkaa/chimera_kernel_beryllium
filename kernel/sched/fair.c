@@ -8574,6 +8574,26 @@ static unsigned long cpu_util_next(int cpu, struct task_struct *p, int dst_cpu)
 	return min(util, capacity_orig_of(cpu));
 }
 
+#ifdef CONFIG_SCHED_WALT
+static inline unsigned long
+cpu_util_next_walt(int cpu, struct task_struct *p, int dst_cpu)
+{
+	unsigned long util =
+			cpu_rq(cpu)->walt_stats.cumulative_runnable_avg;
+	bool queued = task_on_rq_queued(p);
+
+	util = div64_u64(util, sched_ravg_window >> SCHED_CAPACITY_SHIFT);
+
+	if (unlikely(queued && task_cpu(p) == cpu && dst_cpu != cpu))
+		util = max_t(long, util - task_util(p), 0);
+	else if (task_cpu(p) != cpu && dst_cpu == cpu &&
+						p->state == TASK_WAKING)
+		util += task_util(p);
+
+	return min_t(unsigned long, util, capacity_orig_of(cpu));
+}
+#endif
+
 /*
  * compute_energy(): Estimates the energy that would be consumed if @p was
  * migrated to @dst_cpu. compute_energy() predicts what will be the utilization
@@ -8610,7 +8630,11 @@ compute_energy(struct task_struct *p, int dst_cpu, struct perf_domain *pd)
 		 * by compute_energy().
 		 */
 		for_each_cpu_and(cpu, pd_mask, cpu_online_mask) {
+#ifdef CONFIG_SCHED_WALT
+			util_cfs = cpu_util_next_walt(cpu, p, dst_cpu);
+#else
 			util_cfs = cpu_util_next(cpu, p, dst_cpu);
+#endif
 
 			/*
 			 * Busy time computation: utilization clamping is not
