@@ -10,8 +10,6 @@
 #include <linux/delayacct.h>
 #include <linux/pid_namespace.h>
 #include <linux/cgroupstats.h>
-#include <linux/binfmts.h>
-#include <linux/devfreq_boost.h>
 
 #include <trace/events/cgroup.h>
 
@@ -539,12 +537,6 @@ static ssize_t __cgroup1_procs_write(struct kernfs_open_file *of,
 		goto out_finish;
 
 	ret = cgroup_attach_task(cgrp, task, threadgroup);
-
-	/* Boost devfreq devices when a zygote-forked app is moved into top-app */
-	if (!ret && !threadgroup &&
-	    !strcmp(of->kn->parent->name, "top-app") &&
-	    is_zygote_pid(task->parent->pid))
-		devfreq_boost_kick_max(DEVFREQ_MSM_CPUBW, 500);
 
 out_finish:
 	cgroup_procs_write_finish(task);

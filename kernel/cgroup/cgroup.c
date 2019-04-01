@@ -57,7 +57,6 @@
 #include <linux/file.h>
 #include <linux/psi.h>
 #include <linux/binfmts.h>
-#include <linux/devfreq_boost.h>
 #include <net/sock.h>
 
 #define CREATE_TRACE_POINTS
