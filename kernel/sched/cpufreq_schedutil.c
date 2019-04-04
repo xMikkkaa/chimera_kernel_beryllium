@@ -350,7 +350,8 @@ static unsigned long sugov_get_util(struct sugov_cpu *sg_cpu)
 	/* Sum rq utilization; boosted_cpu_util() also fills walt_load. */
 	util = boosted_cpu_util(sg_cpu->cpu, &sg_cpu->walt_load);
 
-	return schedutil_cpu_util(sg_cpu->cpu, util, max, FREQUENCY_UTIL, NULL);
+	return schedutil_cpu_util(sg_cpu->cpu, util - cpu_util_rt(rq), max,
+				  FREQUENCY_UTIL, NULL);
 }
 
 /**
