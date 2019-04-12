@@ -11977,6 +11977,8 @@ static inline int on_null_domain(struct rq *rq)
  * - When one of the busy CPUs notice that there may be an idle rebalancing
  *   needed, they will kick the idle load balancer, which then does idle
  *   load balancing for all the idle CPUs.
+ * - HK_FLAG_MISC CPUs are used for this task, because HK_FLAG_SCHED not set
+ *   anywhere yet.
  */
 static inline int find_new_ilb(int type)
 {
@@ -11997,6 +11999,8 @@ static inline int find_new_ilb(int type)
 				    sched_domain_span(sd));
 		cpumask_andnot(&cpumask, &cpumask,
 			    cpu_isolated_mask);
+		cpumask_and(&cpumask, &cpumask,
+			    housekeeping_cpumask(HK_FLAG_MISC));
 		ilb = cpumask_first(&cpumask);
 	}
 	rcu_read_unlock();
@@ -12008,6 +12012,8 @@ static inline int find_new_ilb(int type)
 		     (cpu_overutilized(cpu) && rq->nr_running > 1))) {
 			cpumask_andnot(&cpumask, nohz.idle_cpus_mask,
 			    cpu_isolated_mask);
+			cpumask_and(&cpumask, &cpumask,
+			    housekeeping_cpumask(HK_FLAG_MISC));
 			ilb = cpumask_first(&cpumask);
 		}
 	}
@@ -12019,9 +12025,8 @@ static inline int find_new_ilb(int type)
 }
 
 /*
- * Kick a CPU to do the nohz balancing, if it is time for it. We pick the
- * nohz_load_balancer CPU (if there is one) otherwise fallback to any idle
- * CPU (if there is one).
+ * Kick a CPU to do the nohz balancing, if it is time for it. We pick any
+ * idle CPU in the HK_FLAG_MISC housekeeping set (if there is one).
  */
 static void kick_ilb(unsigned int flags, int type)
 {
