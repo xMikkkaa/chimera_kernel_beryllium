@@ -12946,7 +12946,8 @@ static int idle_balance(struct rq *this_rq, struct rq_flags *rf)
 	 * capacity CPUs has some misfit tasks.
 	 */
 	if (!is_min_capacity_cpu(this_cpu) &&
-	    (min_cap_cluster_has_misfit_task() || silver_has_big_tasks()))
+	    (min_cap_cluster_has_misfit_task() || silver_has_big_tasks()) &&
+	    !atomic_read(&this_rq->nr_iowait))
 		force_lb = true;
 
 	/*
