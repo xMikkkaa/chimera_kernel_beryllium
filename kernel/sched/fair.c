@@ -12048,7 +12048,8 @@ out:
 				 group ? group->cpumask[0] : 0,
 				 busiest ? busiest->nr_running : 0,
 				 env.imbalance, env.flags, ld_moved,
-				 sd->balance_interval);
+				 sd->balance_interval,
+				 sd_overutilized(sd));
 	return ld_moved;
 }
 
