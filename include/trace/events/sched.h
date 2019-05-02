@@ -574,7 +574,7 @@ DECLARE_EVENT_CLASS(sched_cpu_load,
 		__entry->nr_running		= rq->nr_running;
 		__entry->nr_big_tasks		= rq->walt_stats.nr_big_tasks;
 		__entry->load_scale_factor	= cpu_load_scale_factor(rq->cpu);
-		__entry->capacity		= cpu_capacity(rq->cpu);
+		__entry->capacity		= capacity_orig_of(rq->cpu);
 		__entry->cumulative_runnable_avg = rq->walt_stats.cumulative_runnable_avg;
 		__entry->irqload		= irqload;
 		__entry->max_freq		= cpu_max_freq(rq->cpu);
