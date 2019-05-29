@@ -388,7 +388,7 @@ static int qcom_cpufreq_hw_driver_probe(struct platform_device *pdev)
 		.get_cpu_cycle_counter = qcom_cpufreq_get_cpu_cycle_counter,
 	};
 	struct clk *clk;
-	int ret;
+	int ret, cpu;
 
 	clk = clk_get(&pdev->dev, "xo");
 	if (IS_ERR(clk))
@@ -414,6 +414,9 @@ static int qcom_cpufreq_hw_driver_probe(struct platform_device *pdev)
 		dev_err(&pdev->dev, "CPUFreq HW driver failed to register\n");
 		return ret;
 	}
+
+	for_each_possible_cpu(cpu)
+		spin_lock_init(&qcom_cpufreq_counter[cpu].lock);
 
 	ret = register_cpu_cycle_counter_cb(&cycle_counter_cb);
 	if (ret) {
