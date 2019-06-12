@@ -7539,10 +7539,21 @@ static unsigned long cpu_estimated_capacity(int cpu, struct task_struct *p)
 
 	return estimated_capacity;
 }
+
+static inline bool is_many_wakeup(int sibling_count_hint)
+{
+	return sibling_count_hint >= sysctl_sched_many_wakeup_threshold;
+}
+
 #else
 static unsigned long cpu_estimated_capacity(int cpu, struct task_struct *p)
 {
 	return cpu_util_without(cpu, p);
+}
+
+static inline bool is_many_wakeup(int sibling_count_hint)
+{
+	return false;
 }
 #endif
 
@@ -8015,7 +8026,8 @@ retry:
 }
 
 static void find_best_target(struct sched_domain *sd, cpumask_t *cpus,
-							struct task_struct *p)
+							struct task_struct *p,
+							int skip_cpu)
 {
 	unsigned long min_util = uclamp_task(p);
 	unsigned long target_capacity = ULONG_MAX;
@@ -8057,6 +8069,9 @@ static void find_best_target(struct sched_domain *sd, cpumask_t *cpus,
 			int idle_idx = INT_MAX;
 
 			if (!cpu_online(i))
+				continue;
+
+			if (skip_cpu == i)
 				continue;
 
 			/*
@@ -8879,7 +8894,8 @@ static DEFINE_PER_CPU(cpumask_t, energy_cpus);
  * let's keep things simple by re-using the existing slow path.
  */
 
-static int find_energy_efficient_cpu(struct task_struct *p, int prev_cpu, int sync)
+static int find_energy_efficient_cpu(struct task_struct *p, int prev_cpu,
+				     int sync, int sibling_count_hint)
 {
 	unsigned long prev_energy = ULONG_MAX, best_energy = ULONG_MAX;
 	struct root_domain *rd = cpu_rq(smp_processor_id())->rd;
@@ -8919,7 +8935,8 @@ static int find_energy_efficient_cpu(struct task_struct *p, int prev_cpu, int sy
 	cpumask_clear(candidates);
 
 	if (sched_feat(FIND_BEST_TARGET))
-		find_best_target(sd, candidates, p);
+		find_best_target(sd, candidates, p,
+				is_many_wakeup(sibling_count_hint) ? prev_cpu : -1);
 	else
 		select_cpu_candidates(sd, candidates, pd, p, prev_cpu);
 
@@ -9009,7 +9026,8 @@ select_task_rq_fair(struct task_struct *p, int prev_cpu, int sd_flag, int wake_f
 			if (uclamp_latency_sensitive(p) && !sched_feat(EAS_PREFER_IDLE) && !sync)
 				goto sd_loop;
 
-			new_cpu = find_energy_efficient_cpu(p, prev_cpu, sync);
+			new_cpu = find_energy_efficient_cpu(p, prev_cpu, sync,
+							    sibling_count_hint);
 			if (new_cpu >= 0)
 				return new_cpu;
 			new_cpu = prev_cpu;
