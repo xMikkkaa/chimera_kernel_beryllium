@@ -2100,7 +2100,7 @@ update_task_rq_cpu_cycles(struct task_struct *p, struct rq *rq, int event,
 
 	if (!use_cycle_counter) {
 		rq->task_exec_scale = DIV64_U64_ROUNDUP(cpu_cur_freq(cpu) *
-				arch_scale_cpu_capacity(NULL, cpu),
+				arch_scale_cpu_capacity(cpu),
 				rq->cluster->max_possible_freq);
 		return;
 	}
@@ -2137,7 +2137,7 @@ update_task_rq_cpu_cycles(struct task_struct *p, struct rq *rq, int event,
 		SCHED_BUG_ON((s64)time_delta < 0);
 
 		rq->task_exec_scale = DIV64_U64_ROUNDUP(cycles_delta *
-				arch_scale_cpu_capacity(NULL, cpu),
+				arch_scale_cpu_capacity(cpu),
 				time_delta * rq->cluster->max_possible_freq);
 	}
 
@@ -2311,7 +2311,7 @@ void mark_task_starting(struct task_struct *p)
 
 #define pct_to_min_scaled(tunable) \
 		div64_u64(((u64)sched_ravg_window * tunable *		\
-			 arch_scale_cpu_capacity(NULL,			\
+			 arch_scale_cpu_capacity(\
 			 cluster_first_cpu(sched_cluster[0]))),	\
 			 ((u64)SCHED_CAPACITY_SCALE * 100))
 
