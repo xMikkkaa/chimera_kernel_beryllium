@@ -8382,10 +8382,10 @@ static inline struct cpumask *find_rtg_target(struct task_struct *p)
 	rcu_read_lock();
 
 	grp = task_related_thread_group(p);
-	if (grp && grp->preferred_cluster &&
+	if (grp && grp->skip_min && hmp_capable() &&
 			(task_util(p) >
 			sched_task_filter_util)) {
-		rtg_target = &grp->preferred_cluster->cpus;
+		rtg_target = &sched_cluster[1]->cpus;
 
 		if (!task_fits_max(p, cpumask_first(rtg_target)))
 			rtg_target = NULL;
