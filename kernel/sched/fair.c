@@ -14000,7 +14000,7 @@ void check_for_migration(struct rq *rq, struct task_struct *p)
 		rcu_read_lock();
 		new_cpu = select_energy_cpu_brute(p, cpu, 0);
 		rcu_read_unlock();
-		if (new_cpu != cpu &&
+		if (new_cpu != -1 && new_cpu != cpu &&
 		    capacity_orig_of(new_cpu) > capacity_orig_of(cpu)) {
 			active_balance = kick_active_balance(rq, p, new_cpu);
 			if (active_balance) {
