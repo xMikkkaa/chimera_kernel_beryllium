@@ -85,6 +85,9 @@ struct task_struct init_task
 	.tasks		= LIST_HEAD_INIT(init_task.tasks),
 	INIT_PUSHABLE_TASKS(init_task)
 	INIT_CGROUP_SCHED(init_task)
+#ifdef CONFIG_SCHED_TUNE
+	.stune_idx	= 0,
+#endif
 	.ptraced	= LIST_HEAD_INIT(init_task.ptraced),
 	.ptrace_entry	= LIST_HEAD_INIT(init_task.ptrace_entry),
 	.real_parent	= &init_task,
