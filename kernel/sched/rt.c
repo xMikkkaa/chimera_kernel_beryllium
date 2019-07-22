@@ -1873,6 +1873,9 @@ static int find_lowest_rq(struct task_struct *task)
 				  sched_boost_policy() : SCHED_BOOST_NONE;
 		best_capacity = placement_boost ? 0 : ULONG_MAX;
 
+		if (task_rq(task)->rd->min_cap_orig_cpu >= 0)
+			start_cpu = task_rq(task)->rd->min_cap_orig_cpu;
+
 		rcu_read_lock();
 		sd = rcu_dereference(per_cpu(sd_ea, start_cpu));
 		if (!sd) {
