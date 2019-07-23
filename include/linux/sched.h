@@ -66,7 +66,6 @@ extern void sched_get_nr_running_avg(int *avg, int *iowait_avg, int *big_avg,
 				     unsigned int *max_nr,
 				     unsigned int *big_max_nr);
 extern unsigned int sched_get_cpu_util(int cpu);
-extern u64 sched_get_cpu_last_busy_time(int cpu);
 extern u32 sched_get_wake_up_idle(struct task_struct *p);
 extern int sched_set_wake_up_idle(struct task_struct *p, int wake_up_idle);
 #else
@@ -79,10 +78,6 @@ static inline void sched_get_nr_running_avg(int *avg, int *iowait_avg,
 {
 }
 static inline unsigned int sched_get_cpu_util(int cpu)
-{
-	return 0;
-}
-static inline u64 sched_get_cpu_last_busy_time(int cpu)
 {
 	return 0;
 }
