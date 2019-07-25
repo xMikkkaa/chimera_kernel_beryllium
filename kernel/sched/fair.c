@@ -8401,8 +8401,8 @@ static inline struct cpumask *find_rtg_target(struct task_struct *p)
 
 	grp = task_related_thread_group(p);
 	if (grp && grp->skip_min && hmp_capable() &&
-			(task_util(p) >
-			sched_task_filter_util)) {
+			sched_boost() != CONSERVATIVE_BOOST &&
+			p->unfilter) {
 		rtg_target = &sched_cluster[1]->cpus;
 
 		if (!task_fits_max(p, cpumask_first(rtg_target)))
