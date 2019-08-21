@@ -8911,6 +8911,10 @@ static int find_energy_efficient_cpu(struct task_struct *p, int prev_cpu,
 			return cpu;
 	}
 
+	if (is_many_wakeup(sibling_count_hint) && prev_cpu != smp_processor_id() &&
+			bias_to_waker_cpu(p, prev_cpu, NULL))
+		return prev_cpu;
+
 	rcu_read_lock();
 	pd = rcu_dereference(rd->pd);
 	if (!pd)
