@@ -13,6 +13,7 @@
 #include <linux/uaccess.h>
 #include <linux/module.h>
 #include <linux/ftrace.h>
+#include <linux/sched.h>
 #include <linux/sched/clock.h>
 #include <linux/sched/sysctl.h>
 
@@ -619,7 +620,8 @@ static void tracer_hardirqs_on(void *none, unsigned long a0, unsigned long a1)
 						raw_smp_processor_id());
 	u64 delta = sched_clock() - is->ts;
 
-	if (delta > sysctl_irqsoff_tracing_threshold_ns)
+	if (!is_idle_task(current) &&
+			delta > sysctl_irqsoff_tracing_threshold_ns)
 		trace_irqs_disable(delta, is->caddr[0], is->caddr[1],
 						is->caddr[2], is->caddr[3]);
 #endif /* CONFIG_PREEMPTIRQ_EVENTS */
