@@ -790,6 +790,7 @@ TRACE_EVENT(sched_task_util,
 		__field(u64, latency			)
 		__field(bool, is_rtg			)
 		__field(u32, unfilter			)
+		__field(unsigned long, cpus_allowed	)
 	),
 
 	TP_fast_assign(
@@ -812,10 +813,11 @@ TRACE_EVENT(sched_task_util,
 #else
 		__entry->unfilter		= 0;
 #endif
+		__entry->cpus_allowed		= cpumask_bits(&p->cpus_allowed)[0];
 	),
 
-	TP_printk("pid=%d comm=%s util=%lu prev_cpu=%d next_cpu=%d backup_cpu=%d target_cpu=%d sync=%d need_idle=%d fastpath=%d placement_boost=%d rtg_cpu=%d latency=%llu is_rtg=%d unfilter=%u",
-		__entry->pid, __entry->comm, __entry->util, __entry->prev_cpu, __entry->next_cpu, __entry->backup_cpu, __entry->target_cpu, __entry->sync, __entry->need_idle,  __entry->fastpath, __entry->placement_boost, __entry->rtg_cpu, __entry->latency, __entry->is_rtg, __entry->unfilter)
+	TP_printk("pid=%d comm=%s util=%lu prev_cpu=%d next_cpu=%d backup_cpu=%d target_cpu=%d sync=%d need_idle=%d fastpath=%d placement_boost=%d rtg_cpu=%d latency=%llu is_rtg=%d unfilter=%u affine=%#lx",
+		__entry->pid, __entry->comm, __entry->util, __entry->prev_cpu, __entry->next_cpu, __entry->backup_cpu, __entry->target_cpu, __entry->sync, __entry->need_idle,  __entry->fastpath, __entry->placement_boost, __entry->rtg_cpu, __entry->latency, __entry->is_rtg, __entry->unfilter, __entry->cpus_allowed)
 );
 
 #endif
