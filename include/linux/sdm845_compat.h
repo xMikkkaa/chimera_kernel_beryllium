@@ -22,6 +22,8 @@
 #define cpus_read_unlock() put_online_cpus()
 #define static_branch_enable_cpuslocked(x) static_branch_enable(x)
 #define static_branch_disable_cpuslocked(x) static_branch_disable(x)
+#define static_branch_inc_cpuslocked(x) static_branch_inc(x)
+#define static_branch_dec_cpuslocked(x) static_branch_dec(x)
 
 /* 4.9 arm64 is 3-level: fold p4d onto pgd. */
 #ifndef p4d_t
