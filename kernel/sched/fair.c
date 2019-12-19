@@ -8905,6 +8905,11 @@ static int find_energy_efficient_cpu(struct task_struct *p, int prev_cpu,
 	struct sched_domain *sd;
 	cpumask_t *candidates;
 
+	if (sync && (wake_to_idle(p) ||
+			(task_in_related_thread_group(p) &&
+			 task_in_related_thread_group(cpu_rq(smp_processor_id())->curr))))
+		sync = 0;
+
 	if (sysctl_sched_sync_hint_enable && sync) {
 		cpu = smp_processor_id();
 		if (cpumask_test_cpu(cpu, &p->cpus_allowed))
