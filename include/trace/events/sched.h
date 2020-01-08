@@ -1022,11 +1022,12 @@ TRACE_EVENT(sched_load_balance,
 	TP_PROTO(int cpu, enum cpu_idle_type idle, int balance,
 		 unsigned long group_mask, int busiest_nr_running,
 		 unsigned long imbalance, unsigned int env_flags, int ld_moved,
-		 unsigned int balance_interval, int overutilized),
+		 unsigned int balance_interval, int active_balance,
+		 int overutilized, int prefer_spread),
 
 	TP_ARGS(cpu, idle, balance, group_mask, busiest_nr_running,
 		imbalance, env_flags, ld_moved, balance_interval,
-		overutilized),
+		active_balance, overutilized, prefer_spread),
 
 	TP_STRUCT__entry(
 		__field(	int,			cpu)
@@ -1038,7 +1039,9 @@ TRACE_EVENT(sched_load_balance,
 		__field(	unsigned int,		env_flags)
 		__field(	int,			ld_moved)
 		__field(	unsigned int,		balance_interval)
+		__field(	int,			active_balance)
 		__field(	int,			overutilized)
+		__field(	int,			prefer_spread)
 	),
 
 	TP_fast_assign(
@@ -1051,18 +1054,20 @@ TRACE_EVENT(sched_load_balance,
 		__entry->env_flags		= env_flags;
 		__entry->ld_moved		= ld_moved;
 		__entry->balance_interval	= balance_interval;
+		__entry->active_balance		= active_balance;
 		__entry->overutilized		= overutilized;
+		__entry->prefer_spread		= prefer_spread;
 	),
 
-	TP_printk("cpu=%d state=%s balance=%d group=%#lx busy_nr=%d imbalance=%ld flags=%#x ld_moved=%d bal_int=%d sd_overutilized=%d",
+	TP_printk("cpu=%d state=%s balance=%d group=%#lx busy_nr=%d imbalance=%ld flags=%#x ld_moved=%d bal_int=%d active_balance=%d sd_overutilized=%d prefer_spread=%d",
 		  __entry->cpu,
 		  __entry->idle == CPU_IDLE ? "idle" :
 		  (__entry->idle == CPU_NEWLY_IDLE ? "newly_idle" : "busy"),
 		  __entry->balance,
 		  __entry->group_mask, __entry->busiest_nr_running,
 		  __entry->imbalance, __entry->env_flags, __entry->ld_moved,
-		  __entry->balance_interval,
-		  __entry->overutilized)
+		  __entry->balance_interval, __entry->active_balance,
+		  __entry->overutilized, __entry->prefer_spread)
 );
 #endif /* NR_CPUS > BITS_PER_LONG */
 
