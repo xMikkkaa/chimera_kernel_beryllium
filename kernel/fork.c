@@ -2166,8 +2166,10 @@ long _do_fork(unsigned long clone_flags,
 	long nr;
 
 	/* Boost CPU to the max for 50 ms when userspace launches an app */
-	if (is_zygote_pid(current->pid))
-		devfreq_boost_kick_max(DEVFREQ_MSM_CPUBW, 50);
+	if (is_zygote_pid(current->pid)) {
+		devfreq_boost_kick_max(DEVFREQ_MSM_LLCCBW, 1000);
+		devfreq_boost_kick_max(DEVFREQ_MSM_CPUBW, 1000);
+	}
 
 	/*
 	 * Determine whether and which event to report to ptracer.  When
