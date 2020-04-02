@@ -857,6 +857,12 @@ struct task_struct {
 	struct sched_rt_entity		rt;
 	u64 last_sleep_ts;
 	u64 last_cpu_selected_ts;
+
+	/* task boost vendor fields */
+	int boost;
+	u64 boost_period;
+	u64 boost_expires;
+
 #ifdef CONFIG_SCHED_WALT
 	struct ravg ravg;
 	/*
