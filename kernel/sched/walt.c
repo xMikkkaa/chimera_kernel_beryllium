@@ -442,6 +442,16 @@ unsigned int nr_eligible_big_tasks(int cpu)
 	return rq->nr_running;
 }
 
+/*
+ * Return total number of tasks "eligible" to run on higher capacity cpus
+ */
+unsigned int walt_big_tasks(int cpu)
+{
+	struct rq *rq = cpu_rq(cpu);
+
+	return rq->walt_stats.nr_big_tasks;
+}
+
 void clear_walt_request(int cpu)
 {
 	struct rq *rq = cpu_rq(cpu);
