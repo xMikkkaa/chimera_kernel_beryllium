@@ -7531,17 +7531,6 @@ struct find_best_target_env {
 	bool avoid_prev_cpu;
 };
 
-static inline bool prefer_spread_on_idle(int cpu)
-{
-	if (likely(!sysctl_sched_prefer_spread))
-		return false;
-
-	if (is_min_capacity_cpu(cpu))
-		return sysctl_sched_prefer_spread >= 1;
-
-	return sysctl_sched_prefer_spread > 1;
-}
-
 #ifdef CONFIG_SCHED_WALT
 static unsigned long cpu_estimated_capacity(int cpu, struct task_struct *p)
 {
@@ -11869,8 +11858,7 @@ static int load_balance(int this_cpu, struct rq *this_rq,
 
 	env.prefer_spread = (prefer_spread_on_idle(this_cpu) &&
 				!((sd->flags & SD_ASYM_CPUCAPACITY) &&
-				 !cpumask_test_cpu(this_cpu,
-						 &asym_cap_sibling_cpus)));
+				 !is_asym_cap_cpu(this_cpu)));
 
 	cpumask_and(cpus, sched_domain_span(sd), cpu_active_mask);
 
@@ -13126,7 +13114,7 @@ static int idle_balance(struct rq *this_rq, struct rq_flags *rf)
 
 		if (prefer_spread && !force_lb &&
 		    (sd->flags & SD_ASYM_CPUCAPACITY) &&
-		    !(cpumask_test_cpu(this_cpu, &asym_cap_sibling_cpus)))
+		    !is_asym_cap_cpu(this_cpu))
 			avg_idle = this_rq->avg_idle;
 
 		if (!force_lb &&

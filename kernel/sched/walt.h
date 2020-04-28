@@ -437,9 +437,26 @@ static int in_sched_bug;
 	}						\
 })
 
+static inline bool prefer_spread_on_idle(int cpu)
+{
+	if (likely(!sysctl_sched_prefer_spread))
+		return false;
+
+	if (is_min_capacity_cpu(cpu))
+		return sysctl_sched_prefer_spread >= 1;
+
+	return sysctl_sched_prefer_spread > 1;
+}
+
 #else /* CONFIG_SCHED_WALT */
 
+static inline bool prefer_spread_on_idle(int cpu)
+{
+	return false;
+}
+
 static inline void walt_sched_init(struct rq *rq) { }
+
 static inline void walt_rotate_work_init(void) { }
 static inline void walt_rotation_checkpoint(int nr_big) { }
 static inline void walt_enable_frequency_aggregation(bool enable) { }
