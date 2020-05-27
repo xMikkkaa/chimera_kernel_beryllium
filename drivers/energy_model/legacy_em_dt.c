@@ -9,6 +9,7 @@
 #define pr_fmt(fmt) "legacy-dt-em: " fmt
 
 #include <linux/cpufreq.h>
+#include <linux/cpu.h>
 #include <linux/cpumask.h>
 #include <linux/cpuset.h>
 #include <linux/energy_model.h>
@@ -38,8 +39,9 @@ static DEFINE_MUTEX(em_loading_mutex);
  * Callback given to the EM framework. All this does is browse the table
  * created by legacy_em_dt().
  */
-static int get_power(unsigned long *mW, unsigned long *KHz, int cpu)
+static int get_power(unsigned long *mW, unsigned long *KHz, struct device *dev)
 {
+	int cpu = dev->id;
 	unsigned long nstates = per_cpu(nr_states, cpu);
 	struct em_state *em = per_cpu(cpu_em, cpu);
 	int i;
@@ -114,7 +116,7 @@ static int init_em_dt_callback(struct notifier_block *nb, unsigned long val,
 	}
 
 	nstates = (prop->length / sizeof(u32)) / 2;
-	em = kcalloc(nstates, sizeof(struct em_cap_state), GFP_KERNEL);
+	em = kcalloc(nstates, sizeof(struct em_state), GFP_KERNEL);
 	if (!em) {
 		ret = -ENOMEM;
 		goto unlock;
@@ -146,7 +148,8 @@ static int init_em_dt_callback(struct notifier_block *nb, unsigned long val,
 	}
 
 	pr_info("Registering EM of %*pbl\n", cpumask_pr_args(policy->cpus));
-	em_register_perf_domain(policy->cpus, nstates, &em_cb);
+	em_dev_register_perf_domain(get_cpu_device(cpu), nstates, &em_cb,
+				    policy->cpus);
 
 	/* Finish the work when all possible CPUs have been registered. */
 	cpumask_andnot(cpus_to_visit, cpus_to_visit, policy->cpus);

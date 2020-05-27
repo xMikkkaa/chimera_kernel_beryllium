@@ -343,9 +343,15 @@ qcom_cpufreq_hw_fast_switch(struct cpufreq_policy *policy,
 	return policy->freq_table[index].frequency;
 }
 
+static int qcom_cpufreq_hw_get_power(unsigned long *mW, unsigned long *KHz,
+				    struct device *dev)
+{
+	return of_dev_pm_opp_get_cpu_power(mW, KHz, dev->id);
+}
+
 static int qcom_cpufreq_hw_cpu_init(struct cpufreq_policy *policy)
 {
-	struct em_data_callback em_cb = EM_DATA_CB(of_dev_pm_opp_get_cpu_power);
+	struct em_data_callback em_cb = EM_DATA_CB(qcom_cpufreq_hw_get_power);
 	struct cpufreq_qcom *c;
 	struct device *cpu_dev;
 	int ret, count;
@@ -378,7 +384,7 @@ static int qcom_cpufreq_hw_cpu_init(struct cpufreq_policy *policy)
 	policy->driver_data = c;
 	policy->dvfs_possible_from_any_cpu = true;
 
-	em_register_perf_domain(policy->cpus, count, &em_cb);
+	em_dev_register_perf_domain(cpu_dev, count, &em_cb, policy->cpus);
 
 	if (c->dcvsh_irq > 0 && !c->is_irq_requested) {
 		snprintf(c->dcvsh_irq_name, sizeof(c->dcvsh_irq_name),
