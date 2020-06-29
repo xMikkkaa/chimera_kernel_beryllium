@@ -83,6 +83,7 @@
 #include "cpupri.h"
 #include "cpudeadline.h"
 
+
 #ifdef CONFIG_SCHED_DEBUG
 # define SCHED_WARN_ON(x)	WARN_ONCE(x, #x)
 #else
@@ -177,6 +178,8 @@ extern void update_idle_core(struct rq *rq);
 #else
 static inline void update_idle_core(struct rq *rq) { }
 #endif
+
+extern void call_trace_sched_update_nr_running(struct rq *rq, int count);
 
 /*
  * Helpers for converting nanosecond timing to jiffy resolution
@@ -2126,6 +2129,7 @@ static inline void __add_nr_running(struct rq *rq, unsigned count)
 
 	sched_update_nr_prod(cpu_of(rq), count, true);
 	rq->nr_running = prev_nr + count;
+	call_trace_sched_update_nr_running(rq, count);
 
 	if (prev_nr < 2 && rq->nr_running >= 2) {
 #ifdef CONFIG_SMP
@@ -2141,6 +2145,8 @@ static inline void __sub_nr_running(struct rq *rq, unsigned count)
 {
 	sched_update_nr_prod(cpu_of(rq), count, false);
 	rq->nr_running -= count;
+	call_trace_sched_update_nr_running(rq, count);
+
 	/* Check if we still need preemption */
 	sched_update_tick_dependency(rq);
 }

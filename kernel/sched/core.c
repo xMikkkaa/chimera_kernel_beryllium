@@ -8692,3 +8692,9 @@ find_first_cpu_bit(struct task_struct *p, const cpumask_t *search_cpus,
 #endif
 
 #undef CREATE_TRACE_POINTS
+
+void call_trace_sched_update_nr_running(struct rq *rq, int count)
+{
+	if (trace_sched_update_nr_running_tp_enabled())
+		trace_sched_update_nr_running_tp(rq, count);
+}
