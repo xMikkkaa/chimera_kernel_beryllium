@@ -1943,6 +1943,8 @@ retry:
 			if (__cpu_overutilized(cpu, tutil))
 				continue;
 
+			trace_sched_cpu_util(cpu);
+
 			if (cpu_isolated(cpu))
 				continue;
 
