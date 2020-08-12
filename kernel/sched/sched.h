@@ -2919,6 +2919,11 @@ static inline bool task_rtg_high_prio(struct task_struct *p)
 		(p->prio <= sysctl_walt_rtg_cfs_boost_prio);
 }
 
+static inline bool walt_low_latency_task(struct task_struct *p)
+{
+	return sysctl_walt_low_latency_task_boost && p->low_latency;
+}
+
 #define PRED_DEMAND_DELTA ((s64)new_pred_demand - p->ravg.pred_demand)
 
 /* Is frequency of two cpus synchronized with each other? */
