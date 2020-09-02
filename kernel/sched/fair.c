@@ -173,6 +173,7 @@ unsigned int sysctl_walt_rtg_cfs_boost_prio = 99; /* disabled by default */
 unsigned int sysctl_walt_low_latency_task_boost; /* disabled by default */
 #endif
 static unsigned int __maybe_unused sched_small_task_threshold = 102;
+__read_mostly unsigned int sysctl_sched_force_lb_enable = 1;
 
 static inline void update_load_add(struct load_weight *lw, unsigned long inc)
 {
@@ -13141,6 +13142,7 @@ static int idle_balance(struct rq *this_rq, struct rq_flags *rf)
 	 */
 	if (!is_min_capacity_cpu(this_cpu) &&
 	    (min_cap_cluster_has_misfit_task() || silver_has_big_tasks()) &&
+	    sysctl_sched_force_lb_enable &&
 	    !atomic_read(&this_rq->nr_iowait))
 		force_lb = true;
 
