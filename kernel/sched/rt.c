@@ -3,7 +3,7 @@
  * policies)
  */
 #include "sched.h"
-#include "walt.h"
+#include "walt/walt.h"
 
 #include <trace/events/sched.h>
 

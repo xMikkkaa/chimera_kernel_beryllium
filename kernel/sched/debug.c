@@ -10,7 +10,7 @@
  * published by the Free Software Foundation.
  */
 #include "sched.h"
-#include "walt.h"
+#include "walt/walt.h"
 
 /*
  * This allows printing both to /proc/sched_debug and

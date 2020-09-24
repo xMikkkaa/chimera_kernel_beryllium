@@ -2,7 +2,7 @@
  * Simple CPU accounting cgroup controller
  */
 #include "sched.h"
-#include "walt.h"
+#include "walt/walt.h"
 
 #ifdef CONFIG_IRQ_TIME_ACCOUNTING
 

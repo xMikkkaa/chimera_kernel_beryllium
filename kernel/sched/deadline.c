@@ -15,7 +15,7 @@
  *                    Fabio Checconi <fchecconi@gmail.com>
  */
 #include "sched.h"
-#include "walt.h"
+#include "walt/walt.h"
 #include "pelt.h"
 
 struct dl_bandwidth def_dl_bandwidth;

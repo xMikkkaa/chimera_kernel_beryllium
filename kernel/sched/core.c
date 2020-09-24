@@ -14,7 +14,7 @@
 #include <asm/switch_to.h>
 #include <asm/tlb.h>
 
-#include "walt.h"
+#include "walt/walt.h"
 
 #include <soc/qcom/minidump.h>
 
@@ -26,7 +26,7 @@
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/sched.h>
-#include "walt.h"
+#include "walt/walt.h"
 
 ATOMIC_NOTIFIER_HEAD(load_alert_notifier_head);
 
