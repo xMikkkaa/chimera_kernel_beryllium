@@ -1,5 +1,6 @@
 
 #include <linux/sched.h>
+#include <linux/android_vendor.h>
 
 #include <linux/sched/autogroup.h>
 #include <linux/sched/smt.h>
@@ -485,6 +486,8 @@ struct task_group {
 	struct uclamp_se	uclamp[UCLAMP_CNT];
 	/* Latency-sensitive flag used for a task group */
 	unsigned int		latency_sensitive;
+
+	ANDROID_VENDOR_DATA_ARRAY(1, 4);
 #endif
 
 };
@@ -905,6 +908,8 @@ struct root_domain {
 	 * CPUs of the rd. Protected by RCU.
 	 */
 	struct perf_domain	*pd;
+
+	ANDROID_VENDOR_DATA_ARRAY(1, 4);
 };
 
 extern struct root_domain def_root_domain;
@@ -1179,6 +1184,8 @@ struct rq {
 	struct cpuidle_state	*idle_state;
 	int			idle_state_idx;
 #endif
+
+	ANDROID_VENDOR_DATA_ARRAY(1, 4);
 };
 
 #ifdef CONFIG_FAIR_GROUP_SCHED

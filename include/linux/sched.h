@@ -23,6 +23,7 @@
 #include <linux/resource.h>
 #include <linux/latencytop.h>
 #include <linux/sched/prio.h>
+#include <linux/android_vendor.h>
 #include <linux/signal_types.h>
 #include <linux/mm_types_task.h>
 #include <linux/mm_event.h>
@@ -1516,6 +1517,8 @@ struct task_struct {
 	/* Used by LSM modules for access restriction: */
 	void				*security;
 #endif
+	ANDROID_VENDOR_DATA_ARRAY(1, 64);
+
 	/* CPU-specific state of this task: */
 	struct thread_struct		thread;
 
