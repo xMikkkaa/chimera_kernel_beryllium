@@ -30,6 +30,7 @@
 #include <linux/platform_device.h>
 
 #include "sched.h"
+#include "walt/walt.h"
 
 struct sched_group_energy *sge_array[NR_CPUS][NR_SD_LEVELS];
 

@@ -1,20 +1,13 @@
-/* Copyright (c) 2012-2017, The Linux Foundation. All rights reserved.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
  */
 
-#include "../sched.h"
-#include "walt.h"
 #include <linux/of.h>
 #include <linux/sched/core_ctl.h>
-#include <trace/events/sched.h>
+
+#include "walt.h"
+#include "trace.h"
 
 /*
  * Scheduler boost is a mechanism to temporarily place tasks on CPUs
@@ -23,12 +16,50 @@
  * boost is responsible for disabling it as well.
  */
 
-unsigned int sysctl_sched_boost; /* To/from userspace */
-unsigned int sched_boost_type; /* currently activated sched boost */
-enum sched_boost_policy boost_policy;
-
 static enum sched_boost_policy boost_policy_dt = SCHED_BOOST_NONE;
 static DEFINE_MUTEX(boost_mutex);
+
+struct task_group *task_group_topapp;
+struct task_group *task_group_foreground;
+
+void walt_init_tg(struct task_group *tg)
+{
+	struct walt_task_group *wtg;
+
+	wtg = (struct walt_task_group *) tg->android_vendor_data1;
+
+	wtg->colocate = false;
+	wtg->sched_boost_enable[NO_BOOST] = false;
+	wtg->sched_boost_enable[FULL_THROTTLE_BOOST] = true;
+	wtg->sched_boost_enable[CONSERVATIVE_BOOST] = false;
+	wtg->sched_boost_enable[RESTRAINED_BOOST] = false;
+}
+
+void walt_init_topapp_tg(struct task_group *tg)
+{
+	struct walt_task_group *wtg;
+
+	wtg = (struct walt_task_group *) tg->android_vendor_data1;
+
+	wtg->colocate = true;
+	wtg->sched_boost_enable[NO_BOOST] = false;
+	wtg->sched_boost_enable[FULL_THROTTLE_BOOST] = true;
+	wtg->sched_boost_enable[CONSERVATIVE_BOOST] = true;
+	wtg->sched_boost_enable[RESTRAINED_BOOST] = false;
+}
+
+void walt_init_foreground_tg(struct task_group *tg)
+{
+	struct walt_task_group *wtg;
+
+	wtg = (struct walt_task_group *) tg->android_vendor_data1;
+
+	wtg->colocate = false;
+	wtg->sched_boost_enable[NO_BOOST] = false;
+	wtg->sched_boost_enable[FULL_THROTTLE_BOOST] = true;
+	wtg->sched_boost_enable[CONSERVATIVE_BOOST] = true;
+	wtg->sched_boost_enable[RESTRAINED_BOOST] = false;
+}
 
 /*
  * Scheduler boost type and boost policy might at first seem unrelated,
@@ -53,7 +84,7 @@ static void set_boost_policy(int type)
 		return;
 	}
 
-	if (min_possible_efficiency != max_possible_efficiency) {
+	if (hmp_capable()) {
 		boost_policy = SCHED_BOOST_ON_BIG;
 		return;
 	}
@@ -84,12 +115,10 @@ static void sched_full_throttle_boost_exit(void)
 
 static void sched_conservative_boost_enter(void)
 {
-	update_cgroup_boost_settings();
 }
 
 static void sched_conservative_boost_exit(void)
 {
-	restore_cgroup_boost_settings();
 }
 
 static void sched_restrained_boost_enter(void)
@@ -103,31 +132,31 @@ static void sched_restrained_boost_exit(void)
 }
 
 struct sched_boost_data {
-	int refcount;
-	void (*enter)(void);
-	void (*exit)(void);
+	int	refcount;
+	void	(*enter)(void);
+	void	(*exit)(void);
 };
 
 static struct sched_boost_data sched_boosts[] = {
 	[NO_BOOST] = {
-		.refcount = 0,
-		.enter = sched_no_boost_nop,
-		.exit = sched_no_boost_nop,
+		.refcount	= 0,
+		.enter		= sched_no_boost_nop,
+		.exit		= sched_no_boost_nop,
 	},
 	[FULL_THROTTLE_BOOST] = {
-		.refcount = 0,
-		.enter = sched_full_throttle_boost_enter,
-		.exit = sched_full_throttle_boost_exit,
+		.refcount	= 0,
+		.enter		= sched_full_throttle_boost_enter,
+		.exit		= sched_full_throttle_boost_exit,
 	},
 	[CONSERVATIVE_BOOST] = {
-		.refcount = 0,
-		.enter = sched_conservative_boost_enter,
-		.exit = sched_conservative_boost_exit,
+		.refcount	= 0,
+		.enter		= sched_conservative_boost_enter,
+		.exit		= sched_conservative_boost_exit,
 	},
 	[RESTRAINED_BOOST] = {
-		.refcount = 0,
-		.enter = sched_restrained_boost_enter,
-		.exit = sched_restrained_boost_exit,
+		.refcount	= 0,
+		.enter		= sched_restrained_boost_enter,
+		.exit		= sched_restrained_boost_exit,
 	},
 };
 
@@ -153,7 +182,7 @@ static int sched_effective_boost(void)
 static void sched_boost_disable(int type)
 {
 	struct sched_boost_data *sb = &sched_boosts[type];
-	int next_boost, prev_boost = sched_boost_type;
+	int next_boost;
 
 	if (sb->refcount <= 0)
 		return;
@@ -163,15 +192,14 @@ static void sched_boost_disable(int type)
 	if (sb->refcount)
 		return;
 
-	next_boost = sched_effective_boost();
-	if (next_boost == prev_boost)
-		return;
 	/*
 	 * This boost's refcount becomes zero, so it must
 	 * be disabled. Disable it first and then apply
 	 * the next boost.
 	 */
-	sched_boosts[prev_boost].exit();
+	sb->exit();
+
+	next_boost = sched_effective_boost();
 	sched_boosts[next_boost].enter();
 }
 
@@ -204,12 +232,12 @@ static void sched_boost_enable(int type)
 static void sched_boost_disable_all(void)
 {
 	int i;
-	int prev_boost = sched_boost_type;
 
-	if (prev_boost != NO_BOOST) {
-		sched_boosts[prev_boost].exit();
-		for (i = SCHED_BOOST_START; i < SCHED_BOOST_END; i++)
+	for (i = SCHED_BOOST_START; i < SCHED_BOOST_END; i++) {
+		if (sched_boosts[i].refcount > 0) {
+			sched_boosts[i].exit();
 			sched_boosts[i].refcount = 0;
+		}
 	}
 }
 
@@ -233,23 +261,6 @@ static void _sched_set_boost(int type)
 	sysctl_sched_boost = sched_boost_type;
 	set_boost_policy(sysctl_sched_boost);
 	trace_sched_set_boost(sysctl_sched_boost);
-}
-
-void sched_boost_parse_dt(void)
-{
-	struct device_node *sn;
-	const char *boost_policy;
-
-	sn = of_find_node_by_path("/sched-hmp");
-	if (!sn)
-		return;
-
-	if (!of_property_read_string(sn, "boost-policy", &boost_policy)) {
-		if (!strcmp(boost_policy, "boost-on-big"))
-			boost_policy_dt = SCHED_BOOST_ON_BIG;
-		else if (!strcmp(boost_policy, "boost-on-all"))
-			boost_policy_dt = SCHED_BOOST_ON_ALL;
-	}
 }
 
 int sched_set_boost(int type)

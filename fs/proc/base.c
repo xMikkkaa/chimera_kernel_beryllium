@@ -1693,7 +1693,7 @@ static int sched_low_latency_show(struct seq_file *m, void *v)
 	if (!p)
 		return -ESRCH;
 
-	low_latency = p->low_latency;
+	low_latency = sched_get_low_latency(p);
 	seq_printf(m, "%d\n", low_latency);
 
 	put_task_struct(p);
@@ -1716,7 +1716,7 @@ sched_low_latency_write(struct file *file, const char __user *buf,
 	if (err)
 		goto out;
 
-	p->low_latency = low_latency;
+	sched_set_low_latency(p, low_latency);
 out:
 	put_task_struct(p);
 	return err < 0 ? err : count;

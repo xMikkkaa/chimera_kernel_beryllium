@@ -5,6 +5,7 @@
 #include "sched.h"
 #include "walt/walt.h"
 
+#include <trace/hooks/sched.h>
 #include <trace/events/sched.h>
 
 #include "pelt.h"
@@ -1447,7 +1448,6 @@ enqueue_task_rt(struct rq *rq, struct task_struct *p, int flags)
 		rt_se->timeout = 0;
 
 	enqueue_rt_entity(rt_se, flags);
-	walt_inc_cumulative_runnable_avg(rq, p);
 
 	if (!task_current(rq, p) && p->nr_cpus_allowed > 1)
 		enqueue_pushable_task(rq, p);
@@ -1461,7 +1461,6 @@ static void dequeue_task_rt(struct rq *rq, struct task_struct *p, int flags)
 
 	update_curr_rt(rq);
 	dequeue_rt_entity(rt_se, flags);
-	walt_dec_cumulative_runnable_avg(rq, p);
 
 	dequeue_pushable_task(rq, p);
 }
@@ -1836,7 +1835,7 @@ static int find_lowest_rq(struct task_struct *task)
 	int cpu_idle_idx = -1;
 	enum sched_boost_policy placement_boost;
 	int prev_cpu = task_cpu(task);
-	int start_cpu = walt_start_cpu(prev_cpu);
+	int start_cpu = prev_cpu;
 	bool do_rotate = false;
 	bool avoid_prev_cpu = false;
 	int ret;
@@ -1862,6 +1861,10 @@ static int find_lowest_rq(struct task_struct *task)
 		ret = cpupri_find(&task_rq(task)->rd->cpupri,
 				  task, lowest_mask);
 	}
+
+	trace_android_rvh_find_lowest_rq(task, lowest_mask, ret, &cpu);
+	if (cpu >= 0)
+		return cpu;
 
 	if (!ret)
 		return -1; /* No targets found */
@@ -1942,8 +1945,6 @@ retry:
 
 			if (__cpu_overutilized(cpu, tutil))
 				continue;
-
-			trace_sched_cpu_util(cpu);
 
 			if (cpu_isolated(cpu))
 				continue;
@@ -2850,10 +2851,6 @@ const struct sched_class rt_sched_class = {
 	.switched_to		= switched_to_rt,
 
 	.update_curr		= update_curr_rt,
-#ifdef CONFIG_SCHED_WALT
-	.fixup_walt_sched_stats	= fixup_walt_sched_stats_common,
-	.fixup_cumulative_runnable_avg = walt_fixup_cumulative_runnable_avg,
-#endif
 
 #ifdef CONFIG_UCLAMP_TASK
 	.uclamp_enabled		= 1,

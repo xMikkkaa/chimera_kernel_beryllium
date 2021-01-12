@@ -406,6 +406,15 @@ config SCHED_WALT
 	used to guide task placement as well as task frequency requirements
 	for cpufreq governors.
 
+config CPU_FREQ_GOV_WALT
+	bool "WALT cpufreq governor"
+	depends on CPU_FREQ && SCHED_WALT
+	default y
+	help
+	  Window based frequency selection for the WALT scheduler. The governor
+	  drives frequency from the per-task demand WALT tracks, independently
+	  of the PELT driven schedutil.
+
 config HAVE_SCHED_AVG_IRQ
 	def_bool y
 	depends on IRQ_TIME_ACCOUNTING || PARAVIRT_TIME_ACCOUNTING

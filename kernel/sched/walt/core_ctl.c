@@ -1,13 +1,6 @@
-/* Copyright (c) 2014-2018, 2020 The Linux Foundation. All rights reserved.
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 and
- * only version 2 as published by the Free Software Foundation.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Copyright (c) 2014-2021, The Linux Foundation. All rights reserved.
  */
 
 #define pr_fmt(fmt)	"core_ctl: " fmt
@@ -21,57 +14,51 @@
 #include <linux/sched/rt.h>
 #include <linux/syscore_ops.h>
 #include <uapi/linux/sched/types.h>
+#include <linux/sched/core_ctl.h>
 
-#include <trace/events/sched.h>
-#include "../sched.h"
 #include "walt.h"
+#include "trace.h"
 
-#define MAX_CPUS_PER_CLUSTER 6
-#define MAX_CLUSTERS 2
+#define MAX_CPUS_PER_CLUSTER	4
 
-#define MAX_NR_HISTORY_COUNT	2
+static inline int pause_cpus(struct cpumask *cpus) { return 0; }
+static inline int resume_cpus(struct cpumask *cpus) { return 0; }
+
 struct cluster_data {
-	bool inited;
-	unsigned int min_cpus;
-	unsigned int max_cpus;
-	unsigned int offline_delay_ms;
-	unsigned int busy_up_thres[MAX_CPUS_PER_CLUSTER];
-	unsigned int busy_down_thres[MAX_CPUS_PER_CLUSTER];
-	unsigned int active_cpus;
-	unsigned int num_cpus;
-	unsigned int nr_isolated_cpus;
-	unsigned int nr_not_preferred_cpus;
-#ifdef CONFIG_SCHED_CORE_ROTATE
-	unsigned long set_max;
-	unsigned long set_cur;
-#endif
-	cpumask_t cpu_mask;
-	unsigned int need_cpus;
-	unsigned int task_thres;
-	unsigned int max_nr;
-	unsigned int max_nr_avg;
-	unsigned int max_nr_history[MAX_NR_HISTORY_COUNT];
-	s64 need_ts;
-	struct list_head lru;
-	bool pending;
-	spinlock_t pending_lock;
-	bool is_big_cluster;
-	bool enable;
-	int nrrun;
-	struct task_struct *core_ctl_thread;
-	unsigned int first_cpu;
-	unsigned int boost;
-	struct kobject kobj;
+	bool			inited;
+	unsigned int		min_cpus;
+	unsigned int		max_cpus;
+	unsigned int		offline_delay_ms;
+	unsigned int		busy_up_thres[MAX_CPUS_PER_CLUSTER];
+	unsigned int		busy_down_thres[MAX_CPUS_PER_CLUSTER];
+	unsigned int		active_cpus;
+	unsigned int		num_cpus;
+	unsigned int		nr_paused_cpus;
+	unsigned int		nr_not_preferred_cpus;
+	cpumask_t		cpu_mask;
+	unsigned int		need_cpus;
+	unsigned int		task_thres;
+	unsigned int		max_nr;
+	unsigned int		nr_prev_assist;
+	unsigned int		nr_prev_assist_thresh;
+	s64			need_ts;
+	struct list_head	lru;
+	bool			enable;
+	int			nrrun;
+	unsigned int		first_cpu;
+	unsigned int		boost;
+	struct kobject		kobj;
+	unsigned int		strict_nrrun;
 };
 
 struct cpu_data {
-	bool is_busy;
-	unsigned int busy;
-	unsigned int cpu;
-	bool not_preferred;
-	struct cluster_data *cluster;
-	struct list_head sib;
-	bool isolated_by_us;
+	bool			is_busy;
+	unsigned int		busy;
+	unsigned int		cpu;
+	bool			not_preferred;
+	struct cluster_data	*cluster;
+	struct list_head	sib;
+	bool			paused_by_us;
 };
 
 static DEFINE_PER_CPU(struct cpu_data, cpu_state);
@@ -80,15 +67,26 @@ static unsigned int num_clusters;
 
 #define for_each_cluster(cluster, idx) \
 	for (; (idx) < num_clusters && ((cluster) = &cluster_state[idx]);\
-		(idx)++)
+		idx++)
+
+/* single core_ctl thread for all pause/unpause core_ctl operations */
+struct task_struct *core_ctl_thread;
+
+/* single lock per single thread for core_ctl
+ * protects core_ctl_pending flag
+ */
+spinlock_t core_ctl_pending_lock;
+bool core_ctl_pending;
 
 static DEFINE_SPINLOCK(state_lock);
 static void apply_need(struct cluster_data *state);
-static void wake_up_core_ctl_thread(struct cluster_data *state);
+static void wake_up_core_ctl_thread(void);
 static bool initialized;
 
+ATOMIC_NOTIFIER_HEAD(core_ctl_notifier);
+static unsigned int last_nr_big;
+
 static unsigned int get_active_cpu_count(const struct cluster_data *cluster);
-static void cpuset_next(struct cluster_data *cluster);
 
 /* ========================= sysfs interface =========================== */
 
@@ -101,15 +99,14 @@ static ssize_t store_min_cpus(struct cluster_data *state,
 		return -EINVAL;
 
 	state->min_cpus = min(val, state->num_cpus);
-	cpuset_next(state);
-	wake_up_core_ctl_thread(state);
+	apply_need(state);
 
 	return count;
 }
 
 static ssize_t show_min_cpus(const struct cluster_data *state, char *buf)
 {
-	return snprintf(buf, PAGE_SIZE, "%u\n", state->min_cpus);
+	return scnprintf(buf, PAGE_SIZE, "%u\n", state->min_cpus);
 }
 
 static ssize_t store_max_cpus(struct cluster_data *state,
@@ -120,17 +117,15 @@ static ssize_t store_max_cpus(struct cluster_data *state,
 	if (sscanf(buf, "%u\n", &val) != 1)
 		return -EINVAL;
 
-	val = min(val, state->num_cpus);
-	state->max_cpus = val;
-	cpuset_next(state);
-	wake_up_core_ctl_thread(state);
+	state->max_cpus = min(val, state->num_cpus);
+	apply_need(state);
 
 	return count;
 }
 
 static ssize_t show_max_cpus(const struct cluster_data *state, char *buf)
 {
-	return snprintf(buf, PAGE_SIZE, "%u\n", state->max_cpus);
+	return scnprintf(buf, PAGE_SIZE, "%u\n", state->max_cpus);
 }
 
 static ssize_t store_offline_delay_ms(struct cluster_data *state,
@@ -149,7 +144,7 @@ static ssize_t store_offline_delay_ms(struct cluster_data *state,
 
 static ssize_t show_task_thres(const struct cluster_data *state, char *buf)
 {
-	return snprintf(buf, PAGE_SIZE, "%u\n", state->task_thres);
+	return scnprintf(buf, PAGE_SIZE, "%u\n", state->task_thres);
 }
 
 static ssize_t store_task_thres(struct cluster_data *state,
@@ -169,10 +164,30 @@ static ssize_t store_task_thres(struct cluster_data *state,
 	return count;
 }
 
+static ssize_t show_nr_prev_assist_thresh(const struct cluster_data *state,
+								char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "%u\n", state->nr_prev_assist_thresh);
+}
+
+static ssize_t store_nr_prev_assist_thresh(struct cluster_data *state,
+				const char *buf, size_t count)
+{
+	unsigned int val;
+
+	if (sscanf(buf, "%u\n", &val) != 1)
+		return -EINVAL;
+
+	state->nr_prev_assist_thresh = val;
+	apply_need(state);
+
+	return count;
+}
+
 static ssize_t show_offline_delay_ms(const struct cluster_data *state,
 				     char *buf)
 {
-	return snprintf(buf, PAGE_SIZE, "%u\n", state->offline_delay_ms);
+	return scnprintf(buf, PAGE_SIZE, "%u\n", state->offline_delay_ms);
 }
 
 static ssize_t store_busy_up_thres(struct cluster_data *state,
@@ -203,10 +218,10 @@ static ssize_t show_busy_up_thres(const struct cluster_data *state, char *buf)
 	int i, count = 0;
 
 	for (i = 0; i < state->num_cpus; i++)
-		count += snprintf(buf + count, PAGE_SIZE - count, "%u ",
+		count += scnprintf(buf + count, PAGE_SIZE - count, "%u ",
 				  state->busy_up_thres[i]);
 
-	count += snprintf(buf + count, PAGE_SIZE - count, "\n");
+	count += scnprintf(buf + count, PAGE_SIZE - count, "\n");
 	return count;
 }
 
@@ -238,28 +253,11 @@ static ssize_t show_busy_down_thres(const struct cluster_data *state, char *buf)
 	int i, count = 0;
 
 	for (i = 0; i < state->num_cpus; i++)
-		count += snprintf(buf + count, PAGE_SIZE - count, "%u ",
+		count += scnprintf(buf + count, PAGE_SIZE - count, "%u ",
 				  state->busy_down_thres[i]);
 
-	count += snprintf(buf + count, PAGE_SIZE - count, "\n");
+	count += scnprintf(buf + count, PAGE_SIZE - count, "\n");
 	return count;
-}
-
-static ssize_t store_is_big_cluster(struct cluster_data *state,
-				const char *buf, size_t count)
-{
-	unsigned int val;
-
-	if (sscanf(buf, "%u\n", &val) != 1)
-		return -EINVAL;
-
-	state->is_big_cluster = val ? 1 : 0;
-	return count;
-}
-
-static ssize_t show_is_big_cluster(const struct cluster_data *state, char *buf)
-{
-	return snprintf(buf, PAGE_SIZE, "%u\n", state->is_big_cluster);
 }
 
 static ssize_t store_enable(struct cluster_data *state,
@@ -287,12 +285,12 @@ static ssize_t show_enable(const struct cluster_data *state, char *buf)
 
 static ssize_t show_need_cpus(const struct cluster_data *state, char *buf)
 {
-	return snprintf(buf, PAGE_SIZE, "%u\n", state->need_cpus);
+	return scnprintf(buf, PAGE_SIZE, "%u\n", state->need_cpus);
 }
 
 static ssize_t show_active_cpus(const struct cluster_data *state, char *buf)
 {
-	return snprintf(buf, PAGE_SIZE, "%u\n", state->active_cpus);
+	return scnprintf(buf, PAGE_SIZE, "%u\n", state->active_cpus);
 }
 
 static ssize_t show_global_state(const struct cluster_data *state, char *buf)
@@ -309,36 +307,36 @@ static ssize_t show_global_state(const struct cluster_data *state, char *buf)
 		if (!cluster || !cluster->inited)
 			continue;
 
-		count += snprintf(buf + count, PAGE_SIZE - count,
+		count += scnprintf(buf + count, PAGE_SIZE - count,
 					"CPU%u\n", cpu);
-		count += snprintf(buf + count, PAGE_SIZE - count,
+		count += scnprintf(buf + count, PAGE_SIZE - count,
 					"\tCPU: %u\n", c->cpu);
-		count += snprintf(buf + count, PAGE_SIZE - count,
+		count += scnprintf(buf + count, PAGE_SIZE - count,
 					"\tOnline: %u\n",
 					cpu_online(c->cpu));
-		count += snprintf(buf + count, PAGE_SIZE - count,
-					"\tIsolated: %u\n",
-					cpu_isolated(c->cpu));
-		count += snprintf(buf + count, PAGE_SIZE - count,
+		count += scnprintf(buf + count, PAGE_SIZE - count,
+					"\tPaused: %u\n",
+					!cpu_active(c->cpu));
+		count += scnprintf(buf + count, PAGE_SIZE - count,
 					"\tFirst CPU: %u\n",
 						cluster->first_cpu);
-		count += snprintf(buf + count, PAGE_SIZE - count,
+		count += scnprintf(buf + count, PAGE_SIZE - count,
 					"\tBusy%%: %u\n", c->busy);
-		count += snprintf(buf + count, PAGE_SIZE - count,
+		count += scnprintf(buf + count, PAGE_SIZE - count,
 					"\tIs busy: %u\n", c->is_busy);
-		count += snprintf(buf + count, PAGE_SIZE - count,
+		count += scnprintf(buf + count, PAGE_SIZE - count,
 					"\tNot preferred: %u\n",
 						c->not_preferred);
-		count += snprintf(buf + count, PAGE_SIZE - count,
+		count += scnprintf(buf + count, PAGE_SIZE - count,
 					"\tNr running: %u\n", cluster->nrrun);
-		count += snprintf(buf + count, PAGE_SIZE - count,
+		count += scnprintf(buf + count, PAGE_SIZE - count,
 			"\tActive CPUs: %u\n", get_active_cpu_count(cluster));
-		count += snprintf(buf + count, PAGE_SIZE - count,
+		count += scnprintf(buf + count, PAGE_SIZE - count,
 				"\tNeed CPUs: %u\n", cluster->need_cpus);
-		count += snprintf(buf + count, PAGE_SIZE - count,
-				"\tNr isolated CPUs: %u\n",
-						cluster->nr_isolated_cpus);
-		count += snprintf(buf + count, PAGE_SIZE - count,
+		count += scnprintf(buf + count, PAGE_SIZE - count,
+				"\tNr paused CPUs: %u\n",
+						cluster->nr_paused_cpus);
+		count += scnprintf(buf + count, PAGE_SIZE - count,
 				"\tBoost: %u\n", (unsigned int) cluster->boost);
 	}
 	spin_unlock_irq(&state_lock);
@@ -392,11 +390,11 @@ static ssize_t show_not_preferred(const struct cluster_data *state, char *buf)
 	return count;
 }
 
-
 struct core_ctl_attr {
-	struct attribute attr;
-	ssize_t (*show)(const struct cluster_data *, char *);
-	ssize_t (*store)(struct cluster_data *, const char *, size_t count);
+	struct attribute	attr;
+	ssize_t			(*show)(const struct cluster_data *cd, char *c);
+	ssize_t			(*store)(struct cluster_data *cd, const char *c,
+							size_t count);
 };
 
 #define core_ctl_attr_ro(_name)		\
@@ -413,7 +411,7 @@ core_ctl_attr_rw(offline_delay_ms);
 core_ctl_attr_rw(busy_up_thres);
 core_ctl_attr_rw(busy_down_thres);
 core_ctl_attr_rw(task_thres);
-core_ctl_attr_rw(is_big_cluster);
+core_ctl_attr_rw(nr_prev_assist_thresh);
 core_ctl_attr_ro(need_cpus);
 core_ctl_attr_ro(active_cpus);
 core_ctl_attr_ro(global_state);
@@ -427,7 +425,7 @@ static struct attribute *default_attrs[] = {
 	&busy_up_thres.attr,
 	&busy_down_thres.attr,
 	&task_thres.attr,
-	&is_big_cluster.attr,
+	&nr_prev_assist_thresh.attr,
 	&enable.attr,
 	&need_cpus.attr,
 	&active_cpus.attr,
@@ -475,44 +473,239 @@ static struct kobj_type ktype_core_ctl = {
 
 /* ==================== runqueue based core count =================== */
 
-static int compute_cluster_average_max_nr(int index, unsigned int max_nr)
-{
-	struct cluster_data *cluster = &cluster_state[index];
-	u32 *hist = &cluster->max_nr_history[0];
-	int idx, sum = 0;
+static struct sched_avg_stats nr_stats[WALT_NR_CPUS];
 
-	for (idx = MAX_NR_HISTORY_COUNT - 1; idx > 0; idx--) {
-		hist[idx] = hist[idx-1];
-		sum += hist[idx];
+/*
+ * nr_need:
+ *   Number of tasks running on this cluster plus
+ *   tasks running on higher capacity clusters.
+ *   To find out CPUs needed from this cluster.
+ *
+ * For example:
+ *   On dual cluster system with 4 min capacity
+ *   CPUs and 4 max capacity CPUs, if there are
+ *   4 small tasks running on min capacity CPUs
+ *   and 2 big tasks running on 2 max capacity
+ *   CPUs, nr_need has to be 6 for min capacity
+ *   cluster and 2 for max capacity cluster.
+ *   This is because, min capacity cluster has to
+ *   account for tasks running on max capacity
+ *   cluster, so that, the min capacity cluster
+ *   can be ready to accommodate tasks running on max
+ *   capacity CPUs if the demand of tasks goes down.
+ */
+static int compute_cluster_nr_need(int index)
+{
+	int cpu;
+	struct cluster_data *cluster;
+	int nr_need = 0;
+
+	for_each_cluster(cluster, index) {
+		for_each_cpu(cpu, &cluster->cpu_mask)
+			nr_need += nr_stats[cpu].nr;
 	}
 
-	hist[0] = max_nr;
-	sum += hist[0];
-
-	return DIV_ROUND_UP(sum, MAX_NR_HISTORY_COUNT);
+	return nr_need;
 }
 
+/*
+ * prev_misfit_need:
+ *   Tasks running on smaller capacity cluster which
+ *   needs to be migrated to higher capacity cluster.
+ *   To find out how many tasks need higher capacity CPUs.
+ *
+ * For example:
+ *   On dual cluster system with 4 min capacity
+ *   CPUs and 4 max capacity CPUs, if there are
+ *   2 small tasks and 2 big tasks running on
+ *   min capacity CPUs and no tasks running on
+ *   max cpacity, prev_misfit_need of min capacity
+ *   cluster will be 0 and prev_misfit_need of
+ *   max capacity cluster will be 2.
+ */
+static int compute_prev_cluster_misfit_need(int index)
+{
+	int cpu;
+	struct cluster_data *prev_cluster;
+	int prev_misfit_need = 0;
+
+	/*
+	 * Lowest capacity cluster does not have to
+	 * accommodate any misfit tasks.
+	 */
+	if (index == 0)
+		return 0;
+
+	prev_cluster = &cluster_state[index - 1];
+
+	for_each_cpu(cpu, &prev_cluster->cpu_mask)
+		prev_misfit_need += nr_stats[cpu].nr_misfit;
+
+	return prev_misfit_need;
+}
+
+static int compute_cluster_max_nr(int index)
+{
+	int cpu;
+	struct cluster_data *cluster = &cluster_state[index];
+	int max_nr = 0;
+
+	for_each_cpu(cpu, &cluster->cpu_mask)
+		max_nr = max(max_nr, nr_stats[cpu].nr_max);
+
+	return max_nr;
+}
+
+static int cluster_real_big_tasks(int index)
+{
+	int nr_big = 0;
+	int cpu;
+	struct cluster_data *cluster = &cluster_state[index];
+
+	if (index == 0) {
+		for_each_cpu(cpu, &cluster->cpu_mask)
+			nr_big += nr_stats[cpu].nr_misfit;
+	} else {
+		for_each_cpu(cpu, &cluster->cpu_mask)
+			nr_big += nr_stats[cpu].nr;
+	}
+
+	return nr_big;
+}
+
+/*
+ * prev_nr_need_assist:
+ *   Tasks that are eligible to run on the previous
+ *   cluster but cannot run because of insufficient
+ *   CPUs there. prev_nr_need_assist is indicative
+ *   of number of CPUs in this cluster that should
+ *   assist its previous cluster to makeup for
+ *   insufficient CPUs there.
+ *
+ * For example:
+ *   On tri-cluster system with 4 min capacity
+ *   CPUs, 3 intermediate capacity CPUs and 1
+ *   max capacity CPU, if there are 4 small
+ *   tasks running on min capacity CPUs, 4 big
+ *   tasks running on intermediate capacity CPUs
+ *   and no tasks running on max capacity CPU,
+ *   prev_nr_need_assist for min & max capacity
+ *   clusters will be 0, but, for intermediate
+ *   capacity cluster prev_nr_need_assist will
+ *   be 1 as it has 3 CPUs, but, there are 4 big
+ *   tasks to be served.
+ */
+static int prev_cluster_nr_need_assist(int index)
+{
+	int need = 0;
+	int cpu;
+	struct cluster_data *prev_cluster;
+
+	if (index == 0)
+		return 0;
+
+	index--;
+	prev_cluster = &cluster_state[index];
+
+	/*
+	 * Next cluster should not assist, while there are paused cpus
+	 * in this cluster.
+	 */
+	if (prev_cluster->nr_paused_cpus)
+		return 0;
+
+	for_each_cpu(cpu, &prev_cluster->cpu_mask)
+		need += nr_stats[cpu].nr;
+
+	need += compute_prev_cluster_misfit_need(index);
+
+	if (need > prev_cluster->active_cpus)
+		need = need - prev_cluster->active_cpus;
+	else
+		need = 0;
+
+	return need;
+}
+
+/*
+ * This is only implemented for min capacity cluster.
+ *
+ * Bringing a little CPU out of pause and using it
+ * more does not hurt power as much as bringing big CPUs.
+ *
+ * little cluster provides help needed for the other clusters.
+ * we take nr_scaled (which gives better resolution) and find
+ * the total nr in the system. Then take out the active higher
+ * capacity CPUs from the nr and consider the remaining nr as
+ * strict and consider that many little CPUs are needed.
+ */
+static int compute_cluster_nr_strict_need(int index)
+{
+	int cpu;
+	struct cluster_data *cluster;
+	int nr_strict_need = 0;
+
+	if (index != 0)
+		return 0;
+
+	for_each_cluster(cluster, index) {
+		int nr_scaled = 0;
+		int active_cpus = cluster->active_cpus;
+
+		for_each_cpu(cpu, &cluster->cpu_mask)
+			nr_scaled += nr_stats[cpu].nr_scaled;
+
+		nr_scaled /= 100;
+
+		/*
+		 * For little cluster, nr_scaled becomes the nr_strict,
+		 * for other cluster, overflow is counted towards
+		 * the little cluster need.
+		 */
+		if (index == 0)
+			nr_strict_need += nr_scaled;
+		else
+			nr_strict_need += max(0, nr_scaled - active_cpus);
+	}
+
+	return nr_strict_need;
+}
 static void update_running_avg(void)
 {
-	int avg, iowait_avg, big_avg;
-	int max_nr, big_max_nr;
 	struct cluster_data *cluster;
 	unsigned int index = 0;
 	unsigned long flags;
+	int big_avg = 0;
 
-	sched_get_nr_running_avg(&avg, &iowait_avg, &big_avg,
-				 &max_nr, &big_max_nr);
-	walt_rotation_checkpoint(big_avg);
+	sched_get_nr_running_avg(nr_stats);
 
 	spin_lock_irqsave(&state_lock, flags);
 	for_each_cluster(cluster, index) {
+		int nr_need, prev_misfit_need;
+
 		if (!cluster->inited)
 			continue;
-		cluster->nrrun = cluster->is_big_cluster ? big_avg : avg;
-		cluster->max_nr = cluster->is_big_cluster ? big_max_nr : max_nr;
-		cluster->max_nr_avg = compute_cluster_average_max_nr(index, cluster->max_nr);
+
+		nr_need = compute_cluster_nr_need(index);
+		prev_misfit_need = compute_prev_cluster_misfit_need(index);
+
+		cluster->nrrun = nr_need + prev_misfit_need;
+		cluster->max_nr = compute_cluster_max_nr(index);
+		cluster->nr_prev_assist = prev_cluster_nr_need_assist(index);
+
+		cluster->strict_nrrun = compute_cluster_nr_strict_need(index);
+
+		trace_core_ctl_update_nr_need(cluster->first_cpu, nr_need,
+					prev_misfit_need,
+					cluster->nrrun, cluster->max_nr,
+					cluster->nr_prev_assist);
+
+		big_avg += cluster_real_big_tasks(index);
 	}
 	spin_unlock_irqrestore(&state_lock, flags);
+
+	last_nr_big = big_avg;
+	walt_rotation_checkpoint(big_avg);
 }
 
 #define MAX_NR_THRESHOLD	4
@@ -520,11 +713,18 @@ static void update_running_avg(void)
 static unsigned int apply_task_need(const struct cluster_data *cluster,
 				    unsigned int new_need)
 {
-	/* unisolate all cores if there are enough tasks */
+	/* resume all cores if there are enough tasks */
 	if (cluster->nrrun >= cluster->task_thres)
 		return cluster->num_cpus;
 
-	/* only unisolate more cores if there are tasks to run */
+	/*
+	 * resume as many cores as the previous cluster
+	 * needs assistance with.
+	 */
+	if (cluster->nr_prev_assist >= cluster->nr_prev_assist_thresh)
+		new_need = new_need + cluster->nr_prev_assist;
+
+	/* only resume more cores if there are tasks to run */
 	if (cluster->nrrun > new_need)
 		new_need = new_need + 1;
 
@@ -533,9 +733,16 @@ static unsigned int apply_task_need(const struct cluster_data *cluster,
 	 * If any CPU has more than MAX_NR_THRESHOLD in the last
 	 * window, bring another CPU to help out.
 	 */
-	if (cluster->max_nr > MAX_NR_THRESHOLD &&
-	    cluster->max_nr_avg > MAX_NR_THRESHOLD)
+	if (cluster->max_nr > MAX_NR_THRESHOLD)
 		new_need = new_need + 1;
+
+	/*
+	 * For little cluster, we use a bit more relaxed approach
+	 * and impose the strict nr condition. Because all tasks can
+	 * spill onto little if big cluster is crowded.
+	 */
+	if (new_need < cluster->strict_nrrun)
+		new_need = cluster->strict_nrrun;
 
 	return new_need;
 }
@@ -551,24 +758,23 @@ static unsigned int apply_limits(const struct cluster_data *cluster,
 static unsigned int get_active_cpu_count(const struct cluster_data *cluster)
 {
 	return cluster->num_cpus -
-				sched_isolate_count(&cluster->cpu_mask, true);
+				 sched_pause_count(&cluster->cpu_mask, true);
 }
 
 static bool is_active(const struct cpu_data *state)
 {
-	return cpu_online(state->cpu) && !cpu_isolated(state->cpu);
+	return cpu_online(state->cpu) && cpu_active(state->cpu);
 }
 
 static bool adjustment_possible(const struct cluster_data *cluster,
 							unsigned int need)
 {
 	return (need < cluster->active_cpus || (need > cluster->active_cpus &&
-						cluster->nr_isolated_cpus));
+						cluster->nr_paused_cpus));
 }
 
 static bool need_all_cpus(const struct cluster_data *cluster)
 {
-
 	return (is_min_capacity_cpu(cluster->first_cpu) &&
 		sched_ravg_window < DEFAULT_SCHED_RAVG_WINDOW);
 }
@@ -578,13 +784,13 @@ static bool eval_need(struct cluster_data *cluster)
 	unsigned long flags;
 	struct cpu_data *c;
 	unsigned int need_cpus = 0, last_need, thres_idx;
-	bool adj_now = false;
-	bool adj_possible = false;
+	int ret = 0;
+	bool need_flag = false;
 	unsigned int new_need;
 	s64 now, elapsed;
 
 	if (unlikely(!cluster->inited))
-		return 0;
+		return false;
 
 	spin_lock_irqsave(&state_lock, flags);
 
@@ -609,12 +815,13 @@ static bool eval_need(struct cluster_data *cluster)
 		need_cpus = apply_task_need(cluster, need_cpus);
 	}
 	new_need = apply_limits(cluster, need_cpus);
+	need_flag = adjustment_possible(cluster, new_need);
 
 	last_need = cluster->need_cpus;
 	now = ktime_to_ms(ktime_get());
 
 	if (new_need > cluster->active_cpus) {
-		adj_now = true;
+		ret = 1;
 	} else {
 		/*
 		 * When there is no change in need and there are no more
@@ -623,45 +830,42 @@ static bool eval_need(struct cluster_data *cluster)
 		 */
 		if (new_need == last_need && new_need == cluster->active_cpus) {
 			cluster->need_ts = now;
-			adj_now = false;
-			goto unlock;
+			spin_unlock_irqrestore(&state_lock, flags);
+			return false;
 		}
 
 		elapsed = now - cluster->need_ts;
-		adj_now = elapsed >= cluster->offline_delay_ms;
+		ret = elapsed >= cluster->offline_delay_ms;
 	}
 
-	if (adj_now) {
-		adj_possible = adjustment_possible(cluster, new_need);
+	if (ret) {
 		cluster->need_ts = now;
 		cluster->need_cpus = new_need;
 	}
-
-unlock:
 	trace_core_ctl_eval_need(cluster->first_cpu, last_need, new_need,
-				 cluster->active_cpus, adj_now, adj_possible,
-				 adj_now && adj_possible, cluster->need_ts);
+				 ret && need_flag);
 	spin_unlock_irqrestore(&state_lock, flags);
 
-	return adj_now && adj_possible;
+	return ret && need_flag;
 }
 
 static void apply_need(struct cluster_data *cluster)
 {
 	if (eval_need(cluster))
-		wake_up_core_ctl_thread(cluster);
+		wake_up_core_ctl_thread();
 }
 
 /* ========================= core count enforcement ==================== */
 
-static void wake_up_core_ctl_thread(struct cluster_data *cluster)
+static void wake_up_core_ctl_thread(void)
 {
 	unsigned long flags;
 
-	spin_lock_irqsave(&cluster->pending_lock, flags);
-	cluster->pending = true;
-	spin_unlock_irqrestore(&cluster->pending_lock, flags);
-	wake_up_process(cluster->core_ctl_thread);
+	spin_lock_irqsave(&core_ctl_pending_lock, flags);
+	core_ctl_pending = true;
+	spin_unlock_irqrestore(&core_ctl_pending_lock, flags);
+
+	wake_up_process(core_ctl_thread);
 }
 
 static u64 core_ctl_check_timestamp;
@@ -684,13 +888,11 @@ int core_ctl_set_boost(bool boost)
 			++cluster->boost;
 		} else {
 			if (!cluster->boost) {
-				pr_err("Error turning off boost. Boost already turned off\n");
 				ret = -EINVAL;
 				break;
-			} else {
-				--cluster->boost;
-				boost_state_changed = !cluster->boost;
 			}
+			--cluster->boost;
+			boost_state_changed = !cluster->boost;
 		}
 	}
 	spin_unlock_irqrestore(&state_lock, flags);
@@ -707,6 +909,40 @@ int core_ctl_set_boost(bool boost)
 	return ret;
 }
 EXPORT_SYMBOL(core_ctl_set_boost);
+
+void core_ctl_notifier_register(struct notifier_block *n)
+{
+	atomic_notifier_chain_register(&core_ctl_notifier, n);
+}
+
+void core_ctl_notifier_unregister(struct notifier_block *n)
+{
+	atomic_notifier_chain_unregister(&core_ctl_notifier, n);
+}
+
+static void core_ctl_call_notifier(void)
+{
+	struct core_ctl_notif_data ndata = {0};
+	struct notifier_block *nb;
+
+	/*
+	 * Don't bother querying the stats when the notifier
+	 * chain is empty.
+	 */
+	rcu_read_lock();
+	nb = rcu_dereference_raw(core_ctl_notifier.head);
+	rcu_read_unlock();
+
+	if (!nb)
+		return;
+
+	ndata.nr_big = last_nr_big;
+	walt_fill_ta_data(&ndata);
+	trace_core_ctl_notif_data(ndata.nr_big, ndata.coloc_load_pct,
+			ndata.ta_util_pct, ndata.cur_cap_pct);
+
+	atomic_notifier_call_chain(&core_ctl_notifier, 0, &ndata);
+}
 
 void core_ctl_check(u64 window_start)
 {
@@ -741,8 +977,10 @@ void core_ctl_check(u64 window_start)
 
 	for_each_cluster(cluster, index) {
 		if (eval_need(cluster))
-			wake_up_core_ctl_thread(cluster);
+			wake_up_core_ctl_thread();
 	}
+
+	core_ctl_call_notifier();
 }
 
 static void move_cpu_lru(struct cpu_data *cpu_data)
@@ -755,73 +993,18 @@ static void move_cpu_lru(struct cpu_data *cpu_data)
 	spin_unlock_irqrestore(&state_lock, flags);
 }
 
-#ifdef CONFIG_SCHED_CORE_ROTATE
-static void cpuset_next(struct cluster_data *cluster)
-{
-	int cpus_needed = cluster->num_cpus - cluster->min_cpus;
-
-	cluster->set_cur++;
-	cluster->set_cur = min(cluster->set_cur, cluster->set_max);
-
-	/*
-	 * This loop generates bit sets from 0 to pow(num_cpus, 2) - 1.
-	 * We start loop from set_cur to set_cur - 1 and break when weight of
-	 * set_cur equals to cpus_needed.
-	 */
-
-	while (1) {
-		if (bitmap_weight(&cluster->set_cur, BITS_PER_LONG) ==
-		    cpus_needed) {
-			break;
-		}
-		cluster->set_cur++;
-		cluster->set_cur = min(cluster->set_cur, cluster->set_max);
-		if (cluster->set_cur == cluster->set_max)
-			/* roll over */
-			cluster->set_cur = 0;
-	};
-
-	pr_debug("first_cpu=%d cpus_needed=%d set_cur=0x%lx\n",
-		 cluster->first_cpu, cpus_needed, cluster->set_cur);
-}
-
-static bool should_we_isolate(int cpu, struct cluster_data *cluster)
-{
-	/* cpu should be part of cluster */
-	return !!(cluster->set_cur & (1 << (cpu - cluster->first_cpu)));
-}
-
-static void core_ctl_resume(void)
-{
-	unsigned int i = 0;
-	struct cluster_data *cluster;
-
-	/* move to next isolation cpu set */
-	for_each_cluster(cluster, i)
-		cpuset_next(cluster);
-}
-
-static struct syscore_ops core_ctl_syscore_ops = {
-	.resume	= core_ctl_resume,
-};
-
-#else
-
-static void cpuset_next(struct cluster_data *cluster) { }
-
-static bool should_we_isolate(int cpu, struct cluster_data *cluster)
+static bool should_we_pause(int cpu, struct cluster_data *cluster)
 {
 	return true;
 }
 
-#endif
-
-static void try_to_isolate(struct cluster_data *cluster, unsigned int need)
+static void try_to_pause(struct cluster_data *cluster, unsigned int need,
+			 struct cpumask *pause_cpus)
 {
 	struct cpu_data *c, *tmp;
 	unsigned long flags;
 	unsigned int num_cpus = cluster->num_cpus;
-	unsigned int nr_isolated = 0;
+	unsigned int nr_paused = 0;
 	bool first_pass = cluster->nr_not_preferred_cpus;
 
 	/*
@@ -837,46 +1020,46 @@ static void try_to_isolate(struct cluster_data *cluster, unsigned int need)
 			continue;
 		if (cluster->active_cpus == need)
 			break;
-		/* Don't isolate busy CPUs. */
+		/* Don't pause busy CPUs. */
 		if (c->is_busy)
 			continue;
-
 		/*
-		 * We isolate only the not_preferred CPUs. If none
+		 * We pause only the not_preferred CPUs. If none
 		 * of the CPUs are selected as not_preferred, then
-		 * all CPUs are eligible for isolation.
+		 * all CPUs are eligible for pausing.
 		 */
 		if (cluster->nr_not_preferred_cpus && !c->not_preferred)
 			continue;
 
-		if (!should_we_isolate(c->cpu, cluster))
+		if (!should_we_pause(c->cpu, cluster))
 			continue;
 
 		spin_unlock_irqrestore(&state_lock, flags);
 
-		pr_debug("Trying to isolate CPU%u\n", c->cpu);
-		if (!sched_isolate_cpu(c->cpu)) {
-			c->isolated_by_us = true;
-			move_cpu_lru(c);
-			nr_isolated++;
-		} else {
-			pr_debug("Unable to isolate CPU%u\n", c->cpu);
-		}
+		pr_debug("Trying to pause CPU%u\n", c->cpu);
+
+		cpumask_set_cpu(c->cpu, pause_cpus);
+		sched_pause_pending(c->cpu);
+
+		c->paused_by_us = true;
+		move_cpu_lru(c);
+		nr_paused++;
+
 		cluster->active_cpus = get_active_cpu_count(cluster);
 		spin_lock_irqsave(&state_lock, flags);
 	}
-	cluster->nr_isolated_cpus += nr_isolated;
+	cluster->nr_paused_cpus += nr_paused;
 	spin_unlock_irqrestore(&state_lock, flags);
 
 again:
 	/*
 	 * If the number of active CPUs is within the limits, then
-	 * don't force isolation of any busy CPUs.
+	 * don't force pause of any busy CPUs.
 	 */
 	if (cluster->active_cpus <= cluster->max_cpus)
 		return;
 
-	nr_isolated = 0;
+	nr_paused = 0;
 	num_cpus = cluster->num_cpus;
 	spin_lock_irqsave(&state_lock, flags);
 	list_for_each_entry_safe(c, tmp, &cluster->lru, sib) {
@@ -893,18 +1076,18 @@ again:
 
 		spin_unlock_irqrestore(&state_lock, flags);
 
-		pr_debug("Trying to isolate CPU%u\n", c->cpu);
-		if (!sched_isolate_cpu(c->cpu)) {
-			c->isolated_by_us = true;
-			move_cpu_lru(c);
-			nr_isolated++;
-		} else {
-			pr_debug("Unable to isolate CPU%u\n", c->cpu);
-		}
+		cpumask_set_cpu(c->cpu, pause_cpus);
+		sched_pause_pending(c->cpu);
+
+		c->paused_by_us = true;
+		move_cpu_lru(c);
+		nr_paused++;
+
 		cluster->active_cpus = get_active_cpu_count(cluster);
 		spin_lock_irqsave(&state_lock, flags);
 	}
-	cluster->nr_isolated_cpus += nr_isolated;
+
+	cluster->nr_paused_cpus += nr_paused;
 	spin_unlock_irqrestore(&state_lock, flags);
 
 	if (first_pass && cluster->active_cpus > cluster->max_cpus) {
@@ -913,13 +1096,13 @@ again:
 	}
 }
 
-static void __try_to_unisolate(struct cluster_data *cluster,
-			       unsigned int need, bool force)
+static void __try_to_resume(struct cluster_data *cluster,
+			       unsigned int need, bool force, struct cpumask *unpause_cpus)
 {
 	struct cpu_data *c, *tmp;
 	unsigned long flags;
 	unsigned int num_cpus = cluster->num_cpus;
-	unsigned int nr_unisolated = 0;
+	unsigned int nr_unpaused = 0;
 
 	/*
 	 * Protect against entry being removed (and added at tail) by other
@@ -930,9 +1113,9 @@ static void __try_to_unisolate(struct cluster_data *cluster,
 		if (!num_cpus--)
 			break;
 
-		if (!c->isolated_by_us)
+		if (!c->paused_by_us)
 			continue;
-		if ((cpu_online(c->cpu) && !cpu_isolated(c->cpu)) ||
+		if ((cpu_online(c->cpu) && cpu_active(c->cpu)) ||
 			(!force && c->not_preferred))
 			continue;
 		if (cluster->active_cpus == need)
@@ -940,174 +1123,94 @@ static void __try_to_unisolate(struct cluster_data *cluster,
 
 		spin_unlock_irqrestore(&state_lock, flags);
 
-		pr_debug("Trying to unisolate CPU%u\n", c->cpu);
-		if (!sched_unisolate_cpu(c->cpu)) {
-			c->isolated_by_us = false;
-			move_cpu_lru(c);
-			nr_unisolated++;
-		} else {
-			pr_debug("Unable to unisolate CPU%u\n", c->cpu);
-		}
+		pr_debug("Trying to resume CPU%u\n", c->cpu);
+
+		cpumask_set_cpu(c->cpu, unpause_cpus);
+		sched_unpause_pending(c->cpu);
+
+		c->paused_by_us = false;
+		move_cpu_lru(c);
+		nr_unpaused++;
+
 		cluster->active_cpus = get_active_cpu_count(cluster);
 		spin_lock_irqsave(&state_lock, flags);
 	}
-	cluster->nr_isolated_cpus -= nr_unisolated;
+	cluster->nr_paused_cpus -= nr_unpaused;
 	spin_unlock_irqrestore(&state_lock, flags);
 }
 
-static void try_to_unisolate(struct cluster_data *cluster, unsigned int need)
+static void try_to_resume(struct cluster_data *cluster, unsigned int need,
+			  struct cpumask *unpause_cpus)
 {
 	bool force_use_non_preferred = false;
 
-	__try_to_unisolate(cluster, need, force_use_non_preferred);
+	__try_to_resume(cluster, need, force_use_non_preferred, unpause_cpus);
 
 	if (cluster->active_cpus == need)
 		return;
 
 	force_use_non_preferred = true;
-	__try_to_unisolate(cluster, need, force_use_non_preferred);
+	__try_to_resume(cluster, need, force_use_non_preferred, unpause_cpus);
 }
 
-static void __ref do_core_ctl(struct cluster_data *cluster)
+static void __ref do_core_ctl(void)
 {
+	struct cluster_data *cluster;
+	unsigned int index = 0;
 	unsigned int need;
+	cpumask_t cpus_to_pause = { CPU_BITS_NONE };
+	cpumask_t cpus_to_unpause = { CPU_BITS_NONE };
 
-	need = apply_limits(cluster, cluster->need_cpus);
+	for_each_cluster(cluster, index) {
 
-	if (adjustment_possible(cluster, need)) {
-		pr_debug("Trying to adjust group %u from %u to %u\n",
-				cluster->first_cpu, cluster->active_cpus, need);
+		eval_need(cluster);
 
-		if (cluster->active_cpus > need)
-			try_to_isolate(cluster, need);
-		else if (cluster->active_cpus < need)
-			try_to_unisolate(cluster, need);
+		need = apply_limits(cluster, cluster->need_cpus);
+
+		if (adjustment_possible(cluster, need)) {
+			pr_debug("Trying to adjust group %u from %u to %u\n",
+				 cluster->first_cpu, cluster->active_cpus, need);
+
+			if (cluster->active_cpus > need)
+				try_to_pause(cluster, need, &cpus_to_pause);
+
+			else if (cluster->active_cpus < need)
+				try_to_resume(cluster, need, &cpus_to_unpause);
+		}
 	}
+
+	if (cpumask_any(&cpus_to_pause) < nr_cpu_ids)
+		pause_cpus(&cpus_to_pause);
+
+	if (cpumask_any(&cpus_to_unpause) < nr_cpu_ids)
+		resume_cpus(&cpus_to_unpause);
 }
 
 static int __ref try_core_ctl(void *data)
 {
-	struct cluster_data *cluster = data;
 	unsigned long flags;
 
 	while (1) {
 		set_current_state(TASK_INTERRUPTIBLE);
-		spin_lock_irqsave(&cluster->pending_lock, flags);
-		if (!cluster->pending) {
-			spin_unlock_irqrestore(&cluster->pending_lock, flags);
+		spin_lock_irqsave(&core_ctl_pending_lock, flags);
+		if (!core_ctl_pending) {
+			spin_unlock_irqrestore(&core_ctl_pending_lock, flags);
 			schedule();
 			if (kthread_should_stop())
 				break;
-			spin_lock_irqsave(&cluster->pending_lock, flags);
+			spin_lock_irqsave(&core_ctl_pending_lock, flags);
 		}
 		set_current_state(TASK_RUNNING);
-		cluster->pending = false;
-		spin_unlock_irqrestore(&cluster->pending_lock, flags);
+		core_ctl_pending = false;
+		spin_unlock_irqrestore(&core_ctl_pending_lock, flags);
 
-		do_core_ctl(cluster);
+		do_core_ctl();
 	}
 
 	return 0;
-}
-
-static int isolation_cpuhp_state(unsigned int cpu,  bool online)
-{
-	struct cpu_data *state = &per_cpu(cpu_state, cpu);
-	struct cluster_data *cluster = state->cluster;
-	unsigned int need;
-	bool do_wakeup = false, unisolated = false;
-	unsigned long flags;
-
-	if (unlikely(!cluster || !cluster->inited))
-		return 0;
-
-	if (online) {
-		cluster->active_cpus = get_active_cpu_count(cluster);
-
-		/*
-		 * Moving to the end of the list should only happen in
-		 * CPU_ONLINE and not on CPU_UP_PREPARE to prevent an
-		 * infinite list traversal when thermal (or other entities)
-		 * reject trying to online CPUs.
-		 */
-		move_cpu_lru(state);
-	} else {
-		/*
-		 * We don't want to have a CPU both offline and isolated.
-		 * So unisolate a CPU that went down if it was isolated by us.
-		 */
-		if (state->isolated_by_us) {
-			sched_unisolate_cpu_unlocked(cpu);
-			state->isolated_by_us = false;
-			unisolated = true;
-		}
-
-		/* Move a CPU to the end of the LRU when it goes offline. */
-		move_cpu_lru(state);
-
-		state->busy = 0;
-		cluster->active_cpus = get_active_cpu_count(cluster);
-	}
-
-	need = apply_limits(cluster, cluster->need_cpus);
-	spin_lock_irqsave(&state_lock, flags);
-	if (unisolated)
-		cluster->nr_isolated_cpus--;
-	do_wakeup = adjustment_possible(cluster, need);
-	spin_unlock_irqrestore(&state_lock, flags);
-	if (do_wakeup)
-		wake_up_core_ctl_thread(cluster);
-
-	return 0;
-}
-
-static int core_ctl_isolation_online_cpu(unsigned int cpu)
-{
-	return isolation_cpuhp_state(cpu, true);
-}
-
-static int core_ctl_isolation_dead_cpu(unsigned int cpu)
-{
-	return isolation_cpuhp_state(cpu, false);
 }
 
 /* ============================ init code ============================== */
-
-static cpumask_var_t core_ctl_disable_cpumask;
-static bool core_ctl_disable_cpumask_present;
-
-static int __init core_ctl_disable_setup(char *str)
-{
-	if (!*str)
-		return -EINVAL;
-
-	alloc_bootmem_cpumask_var(&core_ctl_disable_cpumask);
-
-	if (cpulist_parse(str, core_ctl_disable_cpumask) < 0) {
-		free_bootmem_cpumask_var(core_ctl_disable_cpumask);
-		return -EINVAL;
-	}
-
-	core_ctl_disable_cpumask_present = true;
-	pr_info("disable_cpumask=%*pbl\n",
-			cpumask_pr_args(core_ctl_disable_cpumask));
-
-	return 0;
-}
-early_param("core_ctl_disable_cpumask", core_ctl_disable_setup);
-
-static bool should_skip(const struct cpumask *mask)
-{
-	if (!core_ctl_disable_cpumask_present)
-		return false;
-
-	/*
-	 * We operate on a cluster basis. Disable the core_ctl for
-	 * a cluster, if all of it's cpus are specified in
-	 * core_ctl_disable_cpumask
-	 */
-	return cpumask_subset(mask, core_ctl_disable_cpumask);
-}
 
 static struct cluster_data *find_cluster_by_first_cpu(unsigned int first_cpu)
 {
@@ -1128,10 +1231,6 @@ static int cluster_init(const struct cpumask *mask)
 	struct cluster_data *cluster;
 	struct cpu_data *state;
 	unsigned int cpu;
-	struct sched_param param = { .sched_priority = MAX_RT_PRIO-1 };
-
-	if (should_skip(mask))
-		return 0;
 
 	if (find_cluster_by_first_cpu(first_cpu))
 		return 0;
@@ -1162,16 +1261,12 @@ static int cluster_init(const struct cpumask *mask)
 	cluster->need_cpus = cluster->num_cpus;
 	cluster->offline_delay_ms = 100;
 	cluster->task_thres = UINT_MAX;
+	cluster->nr_prev_assist_thresh = UINT_MAX;
 	cluster->nrrun = cluster->num_cpus;
-#ifdef CONFIG_SCHED_CORE_ROTATE
-	cluster->set_max = cluster->num_cpus * cluster->num_cpus;
-	/* by default mark all cpus as eligible */
-	cluster->set_cur = cluster->set_max - 1;
-#endif
 	cluster->enable = true;
 	cluster->nr_not_preferred_cpus = 0;
+	cluster->strict_nrrun = 0;
 	INIT_LIST_HEAD(&cluster->lru);
-	spin_lock_init(&cluster->pending_lock);
 
 	for_each_cpu(cpu, mask) {
 		pr_info("Init CPU%u state\n", cpu);
@@ -1183,51 +1278,35 @@ static int cluster_init(const struct cpumask *mask)
 	}
 	cluster->active_cpus = get_active_cpu_count(cluster);
 
-	cluster->core_ctl_thread = kthread_run(try_core_ctl, (void *) cluster,
-					"core_ctl/%d", first_cpu);
-	if (IS_ERR(cluster->core_ctl_thread))
-		return PTR_ERR(cluster->core_ctl_thread);
-
-	sched_setscheduler_nocheck(cluster->core_ctl_thread, SCHED_FIFO,
-				   &param);
-
 	cluster->inited = true;
 
 	kobject_init(&cluster->kobj, &ktype_core_ctl);
 	return kobject_add(&cluster->kobj, &dev->kobj, "core_ctl");
 }
 
-static int __init core_ctl_init(void)
+int core_ctl_init(void)
 {
-	unsigned int cpu;
-	struct cpumask cpus = *cpu_possible_mask;
+	struct sched_param param = { .sched_priority = MAX_RT_PRIO-1 };
+	struct walt_sched_cluster *cluster;
+	int ret;
 
-	if (should_skip(cpu_possible_mask))
-		return 0;
+	/* initialize our single kthread */
+	core_ctl_thread = kthread_run(try_core_ctl, NULL, "core_ctl");
 
-#ifdef CONFIG_SCHED_CORE_ROTATE
-	register_syscore_ops(&core_ctl_syscore_ops);
-#endif
+	if (IS_ERR(core_ctl_thread))
+		return PTR_ERR(core_ctl_thread);
 
-	cpuhp_setup_state_nocalls(CPUHP_AP_ONLINE_DYN,
-			"core_ctl/isolation:online",
-			core_ctl_isolation_online_cpu, NULL);
+	spin_lock_init(&core_ctl_pending_lock);
 
-	cpuhp_setup_state_nocalls(CPUHP_CORE_CTL_ISOLATION_DEAD,
-			"core_ctl/isolation:dead",
-			NULL, core_ctl_isolation_dead_cpu);
+	sched_setscheduler_nocheck(core_ctl_thread, SCHED_FIFO, &param);
 
-	for_each_cpu(cpu, &cpus) {
-		int ret;
-		const struct cpumask *cluster_cpus = cpu_coregroup_mask(cpu);
-
-		ret = cluster_init(cluster_cpus);
+	for_each_sched_cluster(cluster) {
+		ret = cluster_init(&cluster->cpus);
 		if (ret)
 			pr_warn("unable to create core ctl group: %d\n", ret);
-		cpumask_andnot(&cpus, &cpus, cluster_cpus);
 	}
+
 	initialized = true;
+
 	return 0;
 }
-
-late_initcall(core_ctl_init);
