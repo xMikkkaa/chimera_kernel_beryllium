@@ -29,6 +29,7 @@
 #define MAX_CPUS_PER_CLUSTER 6
 #define MAX_CLUSTERS 2
 
+#define MAX_NR_HISTORY_COUNT	2
 struct cluster_data {
 	bool inited;
 	unsigned int min_cpus;
@@ -48,6 +49,8 @@ struct cluster_data {
 	unsigned int need_cpus;
 	unsigned int task_thres;
 	unsigned int max_nr;
+	unsigned int max_nr_avg;
+	unsigned int max_nr_history[MAX_NR_HISTORY_COUNT];
 	s64 need_ts;
 	struct list_head lru;
 	bool pending;
@@ -472,6 +475,23 @@ static struct kobj_type ktype_core_ctl = {
 
 /* ==================== runqueue based core count =================== */
 
+static int compute_cluster_average_max_nr(int index, unsigned int max_nr)
+{
+	struct cluster_data *cluster = &cluster_state[index];
+	u32 *hist = &cluster->max_nr_history[0];
+	int idx, sum = 0;
+
+	for (idx = MAX_NR_HISTORY_COUNT - 1; idx > 0; idx--) {
+		hist[idx] = hist[idx-1];
+		sum += hist[idx];
+	}
+
+	hist[0] = max_nr;
+	sum += hist[0];
+
+	return DIV_ROUND_UP(sum, MAX_NR_HISTORY_COUNT);
+}
+
 static void update_running_avg(void)
 {
 	int avg, iowait_avg, big_avg;
@@ -490,6 +510,7 @@ static void update_running_avg(void)
 			continue;
 		cluster->nrrun = cluster->is_big_cluster ? big_avg : avg;
 		cluster->max_nr = cluster->is_big_cluster ? big_max_nr : max_nr;
+		cluster->max_nr_avg = compute_cluster_average_max_nr(index, cluster->max_nr);
 	}
 	spin_unlock_irqrestore(&state_lock, flags);
 }
@@ -512,7 +533,8 @@ static unsigned int apply_task_need(const struct cluster_data *cluster,
 	 * If any CPU has more than MAX_NR_THRESHOLD in the last
 	 * window, bring another CPU to help out.
 	 */
-	if (cluster->max_nr > MAX_NR_THRESHOLD)
+	if (cluster->max_nr > MAX_NR_THRESHOLD &&
+	    cluster->max_nr_avg > MAX_NR_THRESHOLD)
 		new_need = new_need + 1;
 
 	return new_need;
