@@ -125,6 +125,7 @@ static void release_rq_locks_irqrestore(const cpumask_t *cpus,
 }
 
 __read_mostly unsigned int sysctl_sched_cpu_high_irqload = TICK_NSEC;
+unsigned int sysctl_walt_cpu_high_irqload = 95;
 
 unsigned int sysctl_sched_walt_rotate_big_tasks;
 unsigned int walt_rotation_enabled;
@@ -3654,10 +3655,32 @@ void walt_sched_init(struct rq *rq)
 	walt_init_window_dep();
 }
 
+int walt_high_irqload_handler(struct ctl_table *table, int write,
+				void __user *buffer, size_t *lenp, loff_t *ppos)
+{
+	int ret;
+	static DEFINE_MUTEX(mutex);
+
+	mutex_lock(&mutex);
+	ret = proc_dointvec_minmax(table, write, buffer, lenp, ppos);
+	if (ret || !write) {
+		mutex_unlock(&mutex);
+		return ret;
+	}
+
+	sysctl_sched_cpu_high_irqload = mult_frac((u64)sched_ravg_window,
+				sysctl_walt_cpu_high_irqload, (u64)100);
+	mutex_unlock(&mutex);
+	return ret;
+}
+
 static void walt_init_window_dep(void)
 {
 	walt_cpu_util_freq_divisor =
 	    (sched_ravg_window >> SCHED_CAPACITY_SHIFT) * 100;
+
+	sysctl_sched_cpu_high_irqload = mult_frac((u64)sched_ravg_window,
+				sysctl_walt_cpu_high_irqload, (u64)100);
 }
 
 int walt_proc_user_hint_handler(struct ctl_table *table,

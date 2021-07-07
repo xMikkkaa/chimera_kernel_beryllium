@@ -154,6 +154,7 @@ static unsigned int one_hundred_thousand = 100000;
  */
 static unsigned int min_cfs_boost_prio = 99;
 static unsigned int max_cfs_boost_prio = 119;
+static int fifty = 50;
 #endif
 /* this is needed for the proc_doulongvec_minmax of vm_dirty_bytes */
 static unsigned long dirty_bytes_min = 2 * PAGE_SIZE;
@@ -379,11 +380,13 @@ static struct ctl_table kern_table[] = {
 		.extra2		= &four,
 	},
 	{
-		.procname       = "sched_cpu_high_irqload",
-		.data           = &sysctl_sched_cpu_high_irqload,
-		.maxlen         = sizeof(unsigned int),
-		.mode           = 0644,
-		.proc_handler   = proc_dointvec,
+		.procname	= "sched_cpu_high_irqload",
+		.data		= &sysctl_walt_cpu_high_irqload,
+		.maxlen		= sizeof(unsigned int),
+		.mode		= 0644,
+		.proc_handler	= walt_high_irqload_handler,
+		.extra1		= &fifty,
+		.extra2		= &one_hundred,
 	},
 	{
 		.procname	= "sched_group_upmigrate",

@@ -60,6 +60,7 @@ extern unsigned int sysctl_sched_dynamic_ravg_window_enable;
 extern unsigned int sysctl_sched_prefer_spread;
 extern unsigned int sysctl_walt_rtg_cfs_boost_prio;
 extern unsigned int sysctl_walt_low_latency_task_threshold;
+extern unsigned int sysctl_walt_cpu_high_irqload;
 
 extern int
 walt_proc_group_thresholds_handler(struct ctl_table *table, int write,
@@ -72,6 +73,10 @@ walt_proc_user_hint_handler(struct ctl_table *table, int write,
 
 extern int
 sched_ravg_window_handler(struct ctl_table *table, int write,
+			 void __user *buffer, size_t *lenp,
+			 loff_t *ppos);
+
+extern int walt_high_irqload_handler(struct ctl_table *table, int write,
 			 void __user *buffer, size_t *lenp,
 			 loff_t *ppos);
 
