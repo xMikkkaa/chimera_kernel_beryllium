@@ -537,8 +537,9 @@ static int qcom_cpufreq_hw_read_lut(struct platform_device *pdev,
 		}
 
 		/*
-		 * Two of the same frequencies with the same core counts means
-		 * end of table.
+		 * Two of the same frequencies means end of table. The core
+		 * count can change while the table is being scanned, so it
+		 * cannot take part in the check.
 		 */
 		if (i > 0 && c->table[i - 1].frequency ==
 				c->table[i].frequency) {
