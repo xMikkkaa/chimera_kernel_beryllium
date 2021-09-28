@@ -736,10 +736,26 @@ static inline void account_load_subtractions(struct rq *rq)
 		ls[i].new_subs = 0;
 	}
 
-	SCHED_BUG_ON((s64)rq->prev_runnable_sum < 0);
-	SCHED_BUG_ON((s64)rq->curr_runnable_sum < 0);
-	SCHED_BUG_ON((s64)rq->nt_prev_runnable_sum < 0);
-	SCHED_BUG_ON((s64)rq->nt_curr_runnable_sum < 0);
+	if ((s64)rq->prev_runnable_sum < 0) {
+		printk_deferred("WALT-BUG prev_runnable_sum=%lld < 0\n",
+				(s64)rq->prev_runnable_sum);
+		rq->prev_runnable_sum = 0;
+	}
+	if ((s64)rq->curr_runnable_sum < 0) {
+		printk_deferred("WALT-BUG curr_runnable_sum=%lld < 0\n",
+				(s64)rq->curr_runnable_sum);
+		rq->curr_runnable_sum = 0;
+	}
+	if ((s64)rq->nt_prev_runnable_sum < 0) {
+		printk_deferred("WALT-BUG nt_prev_runnable_sum=%lld < 0\n",
+				(s64)rq->nt_prev_runnable_sum);
+		rq->nt_prev_runnable_sum = 0;
+	}
+	if ((s64)rq->nt_curr_runnable_sum < 0) {
+		printk_deferred("WALT-BUG nt_curr_runnable_sum=%lld < 0\n",
+				(s64)rq->nt_curr_runnable_sum);
+		rq->nt_curr_runnable_sum = 0;
+	}
 }
 
 static inline void create_subtraction_entry(struct rq *rq, u64 ws, int index)
