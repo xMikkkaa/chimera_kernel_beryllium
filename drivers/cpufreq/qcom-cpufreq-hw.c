@@ -25,7 +25,7 @@
 #define CLK_HW_DIV			2
 #define GT_IRQ_STATUS			BIT(2)
 #define MAX_FN_SIZE			20
-#define LIMITS_POLLING_DELAY_MS		10
+#define LIMITS_POLLING_DELAY_MS		4
 
 #define CYCLE_CNTR_OFFSET(c, m, acc_count)				\
 			(acc_count ? ((c - cpumask_first(m) + 1) * 4) : 0)
@@ -415,7 +415,9 @@ static void qcom_cpufreq_ready(struct cpufreq_policy *policy)
 	mutex_lock(&c->dcvsh_lock);
 
 	c->exited = false;
-	if (!c->is_irq_enabled)
+	/* Polling only has a way back to the interrupt path, so a domain
+	 * without a DCVS interrupt must not schedule it. */
+	if (!c->is_irq_enabled && c->dcvsh_irq > 0)
 		mod_delayed_work(system_highpri_wq, &c->freq_poll_work,
 				 msecs_to_jiffies(LIMITS_POLLING_DELAY_MS));
 
@@ -669,14 +671,11 @@ static int qcom_cpu_resources_init(struct platform_device *pdev,
 		return ret;
 	}
 
-	if (of_find_property(dev->of_node, "interrupts", NULL)) {
+	mutex_init(&c->dcvsh_lock);
+	INIT_DEFERRABLE_WORK(&c->freq_poll_work, limits_dcvsh_poll);
+
+	if (of_find_property(dev->of_node, "interrupts", NULL))
 		c->dcvsh_irq = of_irq_get(dev->of_node, index);
-		if (c->dcvsh_irq > 0) {
-			mutex_init(&c->dcvsh_lock);
-			INIT_DEFERRABLE_WORK(&c->freq_poll_work,
-					limits_dcvsh_poll);
-		}
-	}
 
 	for_each_cpu(cpu_r, &c->related_cpus)
 		qcom_freq_domain_map[cpu_r] = c;
