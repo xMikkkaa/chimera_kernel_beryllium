@@ -672,7 +672,7 @@ static int qcom_cpu_resources_init(struct platform_device *pdev,
 	}
 
 	mutex_init(&c->dcvsh_lock);
-	INIT_DEFERRABLE_WORK(&c->freq_poll_work, limits_dcvsh_poll);
+	INIT_DELAYED_WORK(&c->freq_poll_work, limits_dcvsh_poll);
 
 	if (of_find_property(dev->of_node, "interrupts", NULL))
 		c->dcvsh_irq = of_irq_get(dev->of_node, index);
