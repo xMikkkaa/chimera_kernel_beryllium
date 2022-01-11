@@ -3582,6 +3582,9 @@ update_cfs_rq_load_avg(u64 now, struct cfs_rq *cfs_rq)
 		r = removed_util;
 		sub_positive(&sa->util_avg, r);
 		sub_positive(&sa->util_sum, r * divider);
+		/* Keep util_sum above the lower bound for the new util_avg. */
+		sa->util_sum = max_t(u32, sa->util_sum,
+				     sa->util_avg * PELT_MIN_DIVIDER);
 
 		add_tg_cfs_propagate(cfs_rq, -(long)removed_runnable_sum);
 
