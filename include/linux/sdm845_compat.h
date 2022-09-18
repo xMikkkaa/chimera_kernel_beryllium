@@ -13,4 +13,8 @@
 #define PF_MEMALLOC_NOFS 0x00080000 /* == PF_MEMALLOC_NOIO on 4.9; split in 4.10 */
 #endif
 
+/* MGLRU groundwork: 4.9 names for post-4.9 mm helpers. */
+#define page_is_file_lru page_is_file_cache
+#define thp_nr_pages(page) hpage_nr_pages(page)
+
 #endif /* _SDM845_COMPAT_H */
