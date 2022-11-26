@@ -506,6 +506,9 @@ static int qcom_cpufreq_hw_read_lut(struct platform_device *pdev,
 		lval = data & GENMASK(7, 0);
 		core_count = CORE_COUNT_VAL(data);
 
+		if (of_device_is_compatible(dev->of_node, "qcom,cpufreq-hw-epss"))
+			core_count = (data & GENMASK(19, 16)) >> 16;
+
 		data = readl_relaxed(base_volt + i * lut_row_size);
 		volt = (data & GENMASK(11, 0)) * 1000;
 		vc = data & GENMASK(21, 16);
