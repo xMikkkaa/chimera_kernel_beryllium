@@ -101,14 +101,34 @@ static inline void
 fixup_cumulative_runnable_avg(struct walt_sched_stats *stats,
 			      s64 task_load_delta, s64 pred_demand_delta)
 {
+	s64 cumulative_runnable_avg;
+	s64 pred_demands_sum;
+
 	if (sched_disable_window_stats)
 		return;
 
-	stats->cumulative_runnable_avg += task_load_delta;
-	BUG_ON((s64)stats->cumulative_runnable_avg < 0);
+	cumulative_runnable_avg =
+		(s64)stats->cumulative_runnable_avg +
+		task_load_delta;
+	pred_demands_sum =
+		(s64)stats->pred_demands_sum + pred_demand_delta;
 
-	stats->pred_demands_sum += pred_demand_delta;
-	BUG_ON((s64)stats->pred_demands_sum < 0);
+	if (cumulative_runnable_avg < 0) {
+		printk_deferred("WALT-BUG task_load_delta=%lld cumulative_runnable_avg=%llu\n",
+				task_load_delta,
+				stats->cumulative_runnable_avg);
+		cumulative_runnable_avg = 0;
+	}
+	stats->cumulative_runnable_avg =
+		(u64)cumulative_runnable_avg;
+
+	if (pred_demands_sum < 0) {
+		printk_deferred("WALT-BUG task pred_demand_delta=%lld pred_demands_sum=%llu\n",
+				pred_demand_delta,
+				stats->pred_demands_sum);
+		pred_demands_sum = 0;
+	}
+	stats->pred_demands_sum = (u64)pred_demands_sum;
 }
 
 static inline void
