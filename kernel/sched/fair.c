@@ -9108,7 +9108,7 @@ static int find_energy_efficient_cpu(struct task_struct *p, int prev_cpu,
 		goto fail;
 
 	sync_entity_load_avg(&p->se);
-	if (!task_util_est(p))
+	if (!uclamp_task_util(p))
 		goto unlock;
 
 	/* Pre-select a set of candidate CPUs. */
