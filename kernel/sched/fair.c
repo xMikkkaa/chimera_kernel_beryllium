@@ -6878,8 +6878,13 @@ static inline bool cpu_check_overutil_condition(int cpu,
 
 bool __cpu_overutilized(int cpu, int delta)
 {
-	return (capacity_orig_of(cpu) * 1024) <
-			((cpu_util(cpu) + delta) * capacity_margin);
+	unsigned long rq_util_min, rq_util_max;
+
+	rq_util_min = READ_ONCE(cpu_rq(cpu)->uclamp[UCLAMP_MIN].value);
+	rq_util_max = READ_ONCE(cpu_rq(cpu)->uclamp[UCLAMP_MAX].value);
+
+	return !util_fits_cpu(cpu_util(cpu) + delta, rq_util_min, rq_util_max,
+				cpu);
 }
 
 bool cpu_overutilized(int cpu)
