@@ -118,4 +118,28 @@ config SPARSE_IRQ
 
 	  If you don't know what to do here, say N.
 
+config IRQ_SBALANCE
+	bool "SBalance IRQ balancer"
+	depends on SMP
+	default n
+	help
+	  Simple IRQ balancer that polls every few seconds and moves IRQs
+	  from the most interrupt-heavy CPU to the least interrupt-heavy
+	  CPUs. Interrupt counts are scaled to each CPU's capacity, so
+	  thermal pressure and asymmetric CPUs are taken into account.
+
+if IRQ_SBALANCE
+config IRQ_SBALANCE_POLL_MSEC
+	int "Polling interval in milliseconds"
+	default 3000
+
+config IRQ_SBALANCE_THRESH
+	int "Balance threshold in number of interrupts"
+	default 1024
+
+config SBALANCE_EXCLUDE_CPUS
+	string "CPUs to exclude from balancing"
+	default ""
+endif
+
 endmenu
