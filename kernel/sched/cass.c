@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Copyright (C) 2023-2025 Sultan Alsawaf <sultan@kerneltoast.com>.
+ * Copyright (C) 2023-2024 Sultan Alsawaf <sultan@kerneltoast.com>.
  */
 
 /**
@@ -29,16 +29,11 @@ struct cass_cpu_cand {
 	int cpu;
 	unsigned int exit_lat;
 	unsigned long cap;
-	unsigned long cap_max;
-	unsigned long cap_no_therm;
-	unsigned long cap_orig;
-	unsigned long eff_util;
-	unsigned long hard_util;
 	unsigned long util;
 };
 
 static __always_inline
-void cass_cpu_util(struct cass_cpu_cand *c, int this_cpu, bool sync)
+void cass_cpu_util(struct cass_cpu_cand *c, bool sync)
 {
 	struct rq *rq = cpu_rq(c->cpu);
 	struct cfs_rq *cfs_rq = &rq->cfs;
@@ -55,15 +50,8 @@ void cass_cpu_util(struct cass_cpu_cand *c, int this_cpu, bool sync)
 		}
 	}
 
-	/*
-	 * Deduct @current's util from this CPU if this is a sync wake, unless
-	 * @current is an RT task; RT tasks don't have per-entity load tracking.
-	 */
-	if (sync && c->cpu == this_cpu && !rt_task(current))
-		c->util -= min(c->util, task_util(current));
-
-	/* Get the utilization of everything other than CFS tasks */
-	c->hard_util = cpu_util_rt(rq) + cpu_util_dl(rq) + cpu_util_irq(rq);
+	/* Get the capacity of this CPU adjusted for thermal pressure */
+	c->cap = arch_scale_cpu_capacity(c->cpu) - thermal_load_avg(rq);
 
 	/*
 	 * Account for lost capacity due to time spent in RT/DL tasks and IRQs.
@@ -71,66 +59,34 @@ void cass_cpu_util(struct cass_cpu_cand *c, int this_cpu, bool sync)
 	 * order to produce consistently balanced task placement results between
 	 * CFS and RT tasks when CASS selects a CPU for them.
 	 */
-	c->cap = c->cap_max - min(c->hard_util, c->cap_max - 1);
+	c->cap -= min(cpu_util_rt(rq) + cpu_util_dl(rq) + cpu_util_irq(rq),
+		      c->cap - 1);
 
-	/* Get the current capacity with thermal pressure excluded */
-	c->cap_no_therm = c->cap_orig - min(c->hard_util, c->cap_orig - 1);
-}
-
-/*
- * Returns true if @c is a CPU with the maximum possible original capacity and
- * there's only one such CPU in the system (i.e., if @c is the prime CPU).
- */
-static __always_inline
-bool cass_prime_cpu(const struct cass_cpu_cand *c)
-{
 	/*
-	 * On arm64, the prime CPU is always the last CPU. If it doesn't have
-	 * the same original capacity as the prior CPU, then it is prime.
+	 * Deduct @current's util from this CPU if this is a sync wake, unless
+	 * @current is an RT task; RT tasks don't have per-entity load tracking.
 	 */
-	return c->cpu == nr_cpu_ids - 1 &&
-	       arch_scale_cpu_capacity(nr_cpu_ids - 2) != SCHED_CAPACITY_SCALE;
+	if (sync && c->cpu == smp_processor_id() && !rt_task(current))
+		c->util -= min(c->util, task_util(current));
 }
 
 /* Returns true if @a is a better CPU than @b */
 static __always_inline
 bool cass_cpu_better(const struct cass_cpu_cand *a,
-		     const struct cass_cpu_cand *b, unsigned long p_util,
-		     int this_cpu, int prev_cpu, bool sync)
+		     const struct cass_cpu_cand *b,
+		     int prev_cpu, bool sync)
 {
 #define cass_cmp(a, b) ({ res = (a) - (b); })
 #define cass_eq(a, b) ({ res = (a) == (b); })
 	long res;
 
-	/* Prefer the CPU that's not overloaded */
-	if (cass_cmp(b->eff_util / b->cap_max, a->eff_util / a->cap_max))
-		goto done;
-
-	/* Prefer the CPU that's less overloaded if they're both overloaded */
-	if (b->eff_util > b->cap_max && a->eff_util > a->cap_max &&
-	    cass_cmp(b->eff_util * SCHED_CAPACITY_SCALE / b->cap_max,
-		     a->eff_util * SCHED_CAPACITY_SCALE / a->cap_max))
-		goto done;
-
-	/* Prefer the CPU that fits the task */
-	if (cass_cmp(fits_capacity(p_util, a->cap_max),
-		     fits_capacity(p_util, b->cap_max)))
-		goto done;
-
-	/* Prefer the CPU that isn't the single fastest one in the system */
-	if (cass_cmp(cass_prime_cpu(b), cass_prime_cpu(a)))
-		goto done;
-
 	/* Prefer the CPU with lower relative utilization */
 	if (cass_cmp(b->util, a->util))
 		goto done;
 
-	/* Prefer the CPU that is idle (only relevant for uclamped tasks) */
-	if (cass_cmp(!!a->exit_lat, !!b->exit_lat))
-		goto done;
-
 	/* Prefer the current CPU for sync wakes */
-	if (sync && (cass_eq(a->cpu, this_cpu) || !cass_cmp(b->cpu, this_cpu)))
+	if (sync && (cass_eq(a->cpu, smp_processor_id()) ||
+		     !cass_cmp(b->cpu, smp_processor_id())))
 		goto done;
 
 	/* Prefer the CPU with higher capacity */
@@ -160,17 +116,17 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
 {
 	/* Initialize @best such that @best always has a valid CPU at the end */
 	struct cass_cpu_cand cands[2], *best = cands;
-	int this_cpu = raw_smp_processor_id();
-	unsigned long p_util, uc_min;
 	bool has_idle = false;
+	unsigned long p_util;
 	int cidx = 0, cpu;
 
 	/*
-	 * Get the utilization and uclamp minimum threshold for this task. Note
-	 * that RT tasks don't have per-entity load tracking.
+	 * Get the utilization for this task. Note that RT tasks don't have
+	 * per-entity load tracking.
 	 */
-	p_util = rt ? 0 : task_util_est(p);
-	uc_min = uclamp_eff_value(p, UCLAMP_MIN);
+	p_util = clamp(rt ? 0 : task_util_est(p),
+		       uclamp_eff_value(p, UCLAMP_MIN),
+		       uclamp_eff_value(p, UCLAMP_MAX));
 
 	/*
 	 * Find the best CPU to wake @p on. Although idle_get_state() requires
@@ -187,46 +143,23 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
 		/* Use the free candidate slot for @curr */
 		struct cass_cpu_cand *curr = &cands[cidx];
 		struct cpuidle_state *idle_state;
-		struct rq *rq = cpu_rq(cpu);
-
-		/* Get the original, maximum _possible_ capacity of this CPU */
-		curr->cap_orig = arch_scale_cpu_capacity(cpu);
-
-		/* Get the _current_, throttled maximum capacity of this CPU */
-		curr->cap_max = curr->cap_orig - thermal_load_avg(rq);
-
-		/* Prefer the CPU that more closely meets the uclamp minimum */
-		if (curr->cap_max < uc_min && curr->cap_max < best->cap_max)
-			continue;
 
 		/*
 		 * Check if this CPU is idle or only has SCHED_IDLE tasks. For
-		 * sync wakes, treat the current CPU as idle if @current is the
-		 * only running task.
+		 * sync wakes, always treat the current CPU as idle.
 		 */
-		curr->cpu = cpu;
-		if ((sync && cpu == this_cpu && rq->nr_running == 1) ||
+		if ((sync && cpu == smp_processor_id()) ||
 		    available_idle_cpu(cpu) || sched_idle_cpu(cpu)) {
-			/*
-			 * A non-idle candidate may be better for energy
-			 * efficiency when @p is uclamp boosted above @curr's
-			 * minimum capacity, or when the only idle candidate
-			 * found so far is the prime CPU. Otherwise, prefer idle
-			 * candidates.
-			 */
-			if (!has_idle &&
-			    uc_min <= arch_scale_min_freq_capacity(cpu) &&
-			    !cass_prime_cpu(curr)) {
-				/* Discard any previous non-idle candidate */
+			/* Discard any previous non-idle candidate */
+			if (!has_idle)
 				best = curr;
-				has_idle = true;
-			}
+			has_idle = true;
 
 			/* Nonzero exit latency indicates this CPU is idle */
 			curr->exit_lat = 1;
 
 			/* Add on the actual idle exit latency, if any */
-			idle_state = idle_get_state(rq);
+			idle_state = idle_get_state(cpu_rq(cpu));
 			if (idle_state)
 				curr->exit_lat += idle_state->exit_latency;
 		} else {
@@ -239,7 +172,8 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
 		}
 
 		/* Get this CPU's capacity and utilization */
-		cass_cpu_util(curr, this_cpu, sync);
+		curr->cpu = cpu;
+		cass_cpu_util(curr, sync);
 
 		/*
 		 * Add @p's utilization to this CPU if it's not @p's CPU, to
@@ -249,34 +183,8 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
 		if (cpu != task_cpu(p))
 			curr->util += p_util;
 
-		/*
-		 * Calculate the effective utilization for this CPU candidate;
-		 * i.e., the utilization calculated by the CPU governor. This is
-		 * needed to evaluate whether or not a throttled CPU is
-		 * overloaded, since the relative utilization calculation
-		 * disregards thermal pressure.
-		 */
-		curr->eff_util = max(curr->util + curr->hard_util, uc_min);
-
-		/* Clamp the utilization to the minimum performance threshold */
-		if (curr->util < uc_min)
-			curr->util = uc_min;
-
-		/*
-		 * Calculate the relative utilization for this CPU candidate
-		 * without thermal pressure included. Thermal pressure needs to
-		 * be disregarded in order to fairly distribute load such that
-		 * higher P-states aren't pushed on CPUs that are throttled to a
-		 * lesser degree. For example, if CPU A were throttled to 50% of
-		 * its maximum possible capacity, and CASS targeted 20% relative
-		 * load on all CPUs, CPU A would receive (20% * 50%) = 10% load
-		 * relative to its maximum possible P-state. This burden would
-		 * then be redistributed to other CPUs, causing a load imbalance
-		 * that would reduce CASS's energy efficiency due to
-		 * disproportionate P-states.
-		 */
-		curr->util =
-			curr->util * SCHED_CAPACITY_SCALE / curr->cap_no_therm;
+		/* Calculate the relative utilization for this CPU candidate */
+		curr->util = curr->util * SCHED_CAPACITY_SCALE / curr->cap;
 
 		/*
 		 * Check if this CPU is better than the best CPU found so far.
@@ -284,8 +192,7 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
 		 * cidx still needs to be changed to the other candidate slot.
 		 */
 		if (best == curr ||
-		    cass_cpu_better(curr, best, p_util, this_cpu, prev_cpu,
-				    sync)) {
+		    cass_cpu_better(curr, best, prev_cpu, sync)) {
 			best = curr;
 			cidx ^= 1;
 		}
@@ -295,7 +202,7 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
 }
 
 static int cass_select_task_rq(struct task_struct *p, int prev_cpu,
-			       int wake_flags, bool rt)
+			       int sd_flag, int wake_flags, bool rt)
 {
 	bool sync;
 
@@ -323,10 +230,12 @@ static int cass_select_task_rq_fair(struct task_struct *p, int prev_cpu,
 				    int sd_flag, int wake_flags,
 				    int sibling_count_hint)
 {
-	return cass_select_task_rq(p, prev_cpu, wake_flags, false);
+	return cass_select_task_rq(p, prev_cpu, sd_flag, wake_flags, false);
 }
 
-int cass_select_task_rq_rt(struct task_struct *p, int prev_cpu, int wake_flags)
+int cass_select_task_rq_rt(struct task_struct *p, int prev_cpu,
+			   int sd_flag, int wake_flags,
+			   int sibling_count_hint)
 {
-	return cass_select_task_rq(p, prev_cpu, wake_flags, true);
+	return cass_select_task_rq(p, prev_cpu, sd_flag, wake_flags, true);
 }
