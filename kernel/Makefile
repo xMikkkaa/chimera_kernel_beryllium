@@ -97,6 +97,11 @@ obj-$(CONFIG_IRQ_WORK) += irq_work.o
 obj-$(CONFIG_CPU_PM) += cpu_pm.o
 obj-$(CONFIG_BPF) += bpf/
 obj-$(CONFIG_CFI_CLANG) += cfi.o
+ifeq ($(filter clang,$(cc-name)),clang)
+obj-$(CONFIG_PGO_CLANG) += pgo/
+else
+obj-$(CONFIG_PGO_CLANG) :=
+endif
 
 obj-$(CONFIG_PERF_EVENTS) += events/
 
