@@ -1,6 +1,6 @@
 --- a/arch/arm64/boot/dts/qcom/sdm845-xiaomi-common.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sdm845-xiaomi-common.dtsi
-@@ -53,3 +53,36 @@
+@@ -58,3 +58,36 @@
  &blue_led {
  	status = "disabled";
  };

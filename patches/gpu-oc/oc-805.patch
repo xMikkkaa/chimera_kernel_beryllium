@@ -1,14 +1,5 @@
 --- a/arch/arm64/boot/dts/qcom/sdm845-v2.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sdm845-v2.dtsi
-@@ -556,7 +548,7 @@
- &msm_gpu {
- 	/* Updated chip ID */
- 	qcom,chipid = <0x06030001>;
--	qcom,initial-pwrlevel = <6>;
-+	qcom,initial-pwrlevel = <7>;
- 
- 	qcom,gpu-pwrlevels {
- 		#address-cells = <1>;
 @@ -566,7 +558,7 @@
  
  		qcom,gpu-pwrlevel@0 {
@@ -18,7 +9,7 @@
  			qcom,bus-freq = <12>;
  			qcom,bus-min = <12>;
  			qcom,bus-max = <12>;
-@@ -574,54 +566,70 @@
+@@ -574,62 +566,70 @@
  
  		qcom,gpu-pwrlevel@1 {
  			reg = <1>;
@@ -92,14 +83,17 @@
  
 -		qcom,gpu-pwrlevel@7 {
 -			reg = <7>;
+-			qcom,gpu-freq = <180000000>;
 +		qcom,gpu-pwrlevel@8 {
 +			reg = <8>;
 +			qcom,gpu-freq = <144000000>;
-+			qcom,bus-freq = <2>;
-+			qcom,bus-min = <1>;
-+			qcom,bus-max = <3>;
-+		};
-+
+ 			qcom,bus-freq = <2>;
+ 			qcom,bus-min = <1>;
+ 			qcom,bus-max = <3>;
+ 		};
+ 
+-		qcom,gpu-pwrlevel@8 {
+-			reg = <8>;
 +		qcom,gpu-pwrlevel@9 {
 +			reg = <9>;
  			qcom,gpu-freq = <0>;
