@@ -23,7 +23,7 @@
 
 static struct crypto_shash *essiv_hash_tfm;
 
-static struct fscrypt_mode available_modes[] = {
+struct fscrypt_mode fscrypt_modes[] = {
 	[FSCRYPT_MODE_AES_256_XTS] = {
 		.friendly_name = "AES-256-XTS",
 		.cipher_str = "xts(aes)",
@@ -65,21 +65,14 @@ static struct fscrypt_mode available_modes[] = {
 static struct fscrypt_mode *
 select_encryption_mode(struct fscrypt_info *ci, const struct inode *inode)
 {
-	if (!fscrypt_valid_enc_modes(ci->ci_data_mode, ci->ci_filename_mode)) {
-		fscrypt_warn(inode,
-			     "Unsupported encryption modes (contents mode %d, filenames mode %d)",
-			     ci->ci_data_mode, ci->ci_filename_mode);
-		return ERR_PTR(-EINVAL);
-	}
-
 	if (S_ISREG(inode->i_mode)) {
 		ci->ci_type = CI_DATA_TYPE;
-		return &available_modes[ci->ci_data_mode];
+		return &fscrypt_modes[ci->ci_data_mode];
 	}
 
 	if (S_ISDIR(inode->i_mode) || S_ISLNK(inode->i_mode)) {
 		ci->ci_type = CI_FNAME_TYPE;
-		return &available_modes[ci->ci_filename_mode];
+		return &fscrypt_modes[ci->ci_filename_mode];
 	}
 
 	WARN_ONCE(1, "fscrypt: filesystem tried to load encryption info for inode %lu, which is not encryptable (file type %d)\n",
@@ -211,7 +204,7 @@ static int fscrypt_data_encryption_mode(struct inode *inode)
 
 int fscrypt_get_mode_key_size(int mode)
 {
-	return available_modes[mode].keysize;
+	return fscrypt_modes[mode].keysize;
 }
 EXPORT_SYMBOL(fscrypt_get_mode_key_size);
 
@@ -249,7 +242,7 @@ static int setup_per_mode_key(struct fscrypt_info *ci,
 	const struct inode *inode = ci->ci_inode;
 	const struct super_block *sb = inode->i_sb;
 	struct fscrypt_mode *mode = ci->ci_mode;
-	u8 mode_num = mode - available_modes;
+	const u8 mode_num = mode - fscrypt_modes;
 	struct crypto_skcipher *tfm, *prev_tfm;
 	u8 mode_key[FSCRYPT_MAX_KEY_SIZE];
 	u8 hkdf_info[sizeof(mode_num) + sizeof(sb->s_uuid)];
@@ -309,12 +302,6 @@ static int fscrypt_setup_v2_file_key(struct fscrypt_info *ci,
 		 * This ensures that the master key is consistently used only
 		 * for HKDF, avoiding key reuse issues.
 		 */
-		if (!fscrypt_mode_supports_direct_key(ci->ci_mode)) {
-			fscrypt_warn(ci->ci_inode,
-				     "Direct key flag not allowed with %s",
-				     ci->ci_mode->friendly_name);
-			return -EINVAL;
-		}
 		return setup_per_mode_key(ci, mk, mk->mk_direct_tfms,
 					  HKDF_CONTEXT_DIRECT_KEY, false);
 	} else if (ci->ci_policy.v2.flags &
