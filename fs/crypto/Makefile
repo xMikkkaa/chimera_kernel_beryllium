@@ -6,6 +6,7 @@ ccflags-y += -Ifs/f2fs
 fscrypto-y := crypto.o \
 	      fname.o \
 	      hooks.o \
+	      keyring.o \
 	      keysetup.o \
 	      keysetup_v1.o \
 	      policy.o
