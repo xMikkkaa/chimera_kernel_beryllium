@@ -3595,6 +3595,12 @@ static int ext4_rename(struct inode *old_dir, struct dentry *old_dentry,
 			EXT4_I(old_dentry->d_inode)->i_projid)))
 		return -EXDEV;
 
+	if ((IS_ENCRYPTED(old_dir) &&
+	     !fscrypt_has_encryption_key(old_dir)) ||
+	    (IS_ENCRYPTED(new_dir) &&
+	     !fscrypt_has_encryption_key(new_dir)))
+		return -ENOKEY;
+
 	retval = dquot_initialize(old.dir);
 	if (retval)
 		return retval;
@@ -3798,6 +3804,12 @@ static int ext4_cross_rename(struct inode *old_dir, struct dentry *old_dentry,
 	     !projid_eq(EXT4_I(old_dir)->i_projid,
 			EXT4_I(new_dentry->d_inode)->i_projid)))
 		return -EXDEV;
+
+	if ((IS_ENCRYPTED(old_dir) &&
+	     !fscrypt_has_encryption_key(old_dir)) ||
+	    (IS_ENCRYPTED(new_dir) &&
+	     !fscrypt_has_encryption_key(new_dir)))
+		return -ENOKEY;
 
 	retval = dquot_initialize(old.dir);
 	if (retval)
