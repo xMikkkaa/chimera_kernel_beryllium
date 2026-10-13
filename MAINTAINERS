@@ -5146,8 +5146,11 @@ FS-CRYPTO: FILE SYSTEM LEVEL ENCRYPTION SUPPORT
 M:	Theodore Y. Ts'o <tytso@mit.edu>
 M:	Jaegeuk Kim <jaegeuk@kernel.org>
 S:	Supported
+F:	Documentation/filesystems/fscrypt.rst
 F:	fs/crypto/
+F:	include/linux/fscrypt*.h
 F:	include/linux/fscrypto.h
+F:	include/uapi/linux/fscrypt.h
 
 F2FS FILE SYSTEM
 M:	Jaegeuk Kim <jaegeuk@kernel.org>
@@ -5161,6 +5164,7 @@ F:	Documentation/ABI/testing/sysfs-fs-f2fs
 F:	fs/f2fs/
 F:	include/linux/f2fs_fs.h
 F:	include/trace/events/f2fs.h
+
 
 FUJITSU FR-V (FRV) PORT
 S:	Orphan

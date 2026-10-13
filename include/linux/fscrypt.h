@@ -15,6 +15,10 @@
 #include <linux/fs.h>
 #include <linux/mm.h>
 #include <linux/slab.h>
+#include <uapi/linux/fscrypt.h>
+
+/* Inline crypto engine mode, reserved for downstream hardware-wrapped keys */
+#define FS_ENCRYPTION_MODE_PRIVATE		127
 
 #define FS_CRYPTO_BLOCK_SIZE		16
 
