@@ -471,8 +471,16 @@ int ext4_bio_write_page(struct ext4_io_submit *io,
 
 	bh = head = page_buffers(page);
 
+	/*
+	 * If any blocks are being written to an encrypted file, encrypt them
+	 * into a bounce page.  For simplicity, just encrypt until the last
+	 * block which might be needed.  This may cause some unneeded blocks
+	 * (e.g. holes) to be unnecessarily encrypted, but this is rare and
+	 * can't happen in the common case of blocksize == PAGE_SIZE.
+	 */
 	if (IS_ENCRYPTED(inode) && S_ISREG(inode->i_mode) && nr_to_submit) {
 		gfp_t gfp_flags = GFP_NOFS;
+		unsigned int enc_bytes = round_up(len, i_blocksize(inode));
 
 		/*
 		 * Since bounce page allocation uses a mempool, we can only use
@@ -483,7 +491,8 @@ int ext4_bio_write_page(struct ext4_io_submit *io,
 			gfp_flags = GFP_NOWAIT | __GFP_NOWARN;
 	retry_encrypt:
 		if (!fscrypt_using_hardware_encryption(inode)) {
-			bounce_page = fscrypt_encrypt_pagecache_blocks(page, PAGE_SIZE,
+			bounce_page = fscrypt_encrypt_pagecache_blocks(page,
+								       enc_bytes,
 				 0, gfp_flags);
 			if (IS_ERR(bounce_page)) {
 				ret = PTR_ERR(bounce_page);
