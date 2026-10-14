@@ -1351,7 +1351,10 @@ int ext4_init_inode_table(struct super_block *sb, ext4_group_t group,
 		used_blks = DIV_ROUND_UP(used_inos, sbi->s_inodes_per_block);
 
 		/* Bogus inode unused count? */
-		if (used_blks < 0 || used_blks > sbi->s_itb_per_group) {
+		if (used_blks < 0 || used_blks > sbi->s_itb_per_group ||
+		    ((group == 0) && ((EXT4_INODES_PER_GROUP(sb) -
+				       ext4_itable_unused_count(sb, gdp)) <
+				      EXT4_FIRST_INO(sb)))) {
 			ext4_error(sb, "Something is wrong with group %u: "
 				   "used itable blocks: %d; "
 				   "itable unused count: %u",
