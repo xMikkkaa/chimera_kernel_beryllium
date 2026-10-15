@@ -1996,6 +1996,14 @@ void *vmalloc_user_node_flags(unsigned long size, int node, gfp_t flags)
 }
 EXPORT_SYMBOL(vmalloc_user_node_flags);
 
+/* 5.2 __vmalloc_node() expressed through __vmalloc_node_range(). */
+void *__vmalloc_node_flags_caller(unsigned long size, int node, gfp_t flags,
+				  void *caller)
+{
+	return __vmalloc_node_range(size, 1, VMALLOC_START, VMALLOC_END,
+				    flags, PAGE_KERNEL, 0, node, caller);
+}
+
 /**
  * vmalloc_exec - allocate virtually contiguous, executable memory
  * @size:	  allocation size
