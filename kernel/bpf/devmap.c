@@ -114,7 +114,7 @@ static int dev_map_init_map(struct bpf_dtab *dtab, union bpf_attr *attr)
 	int err;
 
 	if (!capable(CAP_NET_ADMIN))
-		return ERR_PTR(-EPERM);
+		return -EPERM;
 
 	/* check sanity of attributes */
 	if (attr->max_entries == 0 || attr->key_size != 4 ||
