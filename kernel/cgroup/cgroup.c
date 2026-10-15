@@ -223,8 +223,6 @@ static const char *cgroup_opt_feature_names[OPT_FEATURE_COUNT] = {
 
 static u16 cgroup_feature_disable_mask __read_mostly;
 
-static int rebind_subsystems(struct cgroup_root *dst_root, u16 ss_mask);
-static void cgroup_lock_and_drain_offline(struct cgroup *cgrp);
 static int cgroup_apply_control(struct cgroup *cgrp);
 static void cgroup_finalize_control(struct cgroup *cgrp, int ret);
 static void css_task_iter_skip(struct css_task_iter *it,
