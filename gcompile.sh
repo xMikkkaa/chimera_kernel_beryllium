@@ -208,32 +208,36 @@ preflight_check() {
 
 # (Modular defconfig removed for legacy)
 
-# ─────────────────────────────────────────────────────────────────────────────
-#  Disable audio configurations in generated defconfig
-# ─────────────────────────────────────────────────────────────────────────────
 disable_audio_configs() {
     log_step "Disabling Audio Configurations..."
-    local TARGET_CONFIG="${KERNEL_DIR}/arch/${ARCH}/configs/${DEFCONFIG}"
-    
-    # Back up original defconfig before modifying
-    cp "${TARGET_CONFIG}" "${TARGET_CONFIG}.bak"
-    
-    sed -i 's/CONFIG_SND_SOC_SDM845=y/# CONFIG_SND_SOC_SDM845 is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_MACHINE_SDM845=y/# CONFIG_SND_SOC_MACHINE_SDM845 is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_WCD934X=y/# CONFIG_SND_SOC_WCD934X is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_WCD934X_DSD=y/# CONFIG_SND_SOC_WCD934X_DSD is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_WCD934X_MBHC=y/# CONFIG_SND_SOC_WCD934X_MBHC is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_WCD9XXX_V2=y/# CONFIG_SND_SOC_WCD9XXX_V2 is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_WCD_MBHC=y/# CONFIG_SND_SOC_WCD_MBHC is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_WCD_MBHC_ADC=y/# CONFIG_SND_SOC_WCD_MBHC_ADC is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_WCD_SPI=y/# CONFIG_SND_SOC_WCD_SPI is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_WSA881X=y/# CONFIG_SND_SOC_WSA881X is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SOUNDWIRE_WCD_CTRL=y/# CONFIG_SOUNDWIRE_WCD_CTRL is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_WCD9XXX_CODEC_CORE=y/# CONFIG_WCD9XXX_CODEC_CORE is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_WCD_DSP_GLINK=y/# CONFIG_WCD_DSP_GLINK is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_WCD_SPI_AC=y/# CONFIG_WCD_SPI_AC is not set/' "${TARGET_CONFIG}"
-    
-    log_success "Audio configurations disabled in ${DEFCONFIG}"
+    local TARGET_CONF="${KERNEL_DIR}/techpack/audio/config/sdm845auto.conf"
+    local TARGET_AUTOCONF="${KERNEL_DIR}/techpack/audio/config/sdm845autoconf.h"
+    cp "${TARGET_CONF}" "${TARGET_CONF}.bak"
+    cp "${TARGET_AUTOCONF}" "${TARGET_AUTOCONF}.bak"
+
+    local AUDIO_CONFIGS=(
+        "CONFIG_SND_SOC_SDM845"
+        "CONFIG_SND_SOC_MACHINE_SDM845"
+        "CONFIG_SND_SOC_WCD934X"
+        "CONFIG_SND_SOC_WCD934X_DSD"
+        "CONFIG_SND_SOC_WCD934X_MBHC"
+        "CONFIG_SND_SOC_WCD9XXX_V2"
+        "CONFIG_SND_SOC_WCD_MBHC"
+        "CONFIG_SND_SOC_WCD_MBHC_ADC"
+        "CONFIG_SND_SOC_WCD_SPI"
+        "CONFIG_SND_SOC_WSA881X"
+        "CONFIG_SOUNDWIRE_WCD_CTRL"
+        "CONFIG_WCD9XXX_CODEC_CORE"
+        "CONFIG_WCD_DSP_GLINK"
+        "CONFIG_WCD_SPI_AC"
+    )
+
+    for cfg in "${AUDIO_CONFIGS[@]}"; do
+        sed -i "s/^${cfg}=y/# ${cfg} is not set/" "${TARGET_CONF}"
+        sed -i "s/^#define ${cfg} 1/#undef ${cfg}/" "${TARGET_AUTOCONF}"
+    done
+
+    log_success "Audio configurations disabled in sdm845auto.conf"
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -479,11 +483,16 @@ restore_fstab_variant() {
 }
 
 restore_audio_configs() {
-    local TARGET_CONFIG="${KERNEL_DIR}/arch/${ARCH}/configs/${DEFCONFIG}"
-    if [ -f "${TARGET_CONFIG}.bak" ]; then
-        log_step "Restoring original audio configuration in defconfig..."
-        mv "${TARGET_CONFIG}.bak" "${TARGET_CONFIG}"
-        log_success "Original ${DEFCONFIG} restored"
+    local TARGET_CONF="${KERNEL_DIR}/techpack/audio/config/sdm845auto.conf"
+    local TARGET_AUTOCONF="${KERNEL_DIR}/techpack/audio/config/sdm845autoconf.h"
+    if [ -f "${TARGET_CONF}.bak" ]; then
+        log_step "Restoring original audio configuration..."
+        mv "${TARGET_CONF}.bak" "${TARGET_CONF}"
+        log_success "Original sdm845auto.conf restored"
+    fi
+    if [ -f "${TARGET_AUTOCONF}.bak" ]; then
+        mv "${TARGET_AUTOCONF}.bak" "${TARGET_AUTOCONF}"
+        log_success "Original sdm845autoconf.h restored"
     fi
 }
 
