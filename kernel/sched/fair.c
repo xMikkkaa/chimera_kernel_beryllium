@@ -7130,6 +7130,7 @@ retry:
 			 * than the one required to boost the task.
 			 */
 			new_util = max(min_util, new_util);
+			new_util = uclamp_util_with(cpu_rq(i), new_util, p);
 
 			/*
 			 * Include minimum capacity constraint:
