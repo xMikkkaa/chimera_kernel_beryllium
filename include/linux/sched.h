@@ -271,6 +271,14 @@ extern char ___assert_task_state[1 - 2*!!(
 				 (task->flags & PF_FROZEN) == 0 && \
 				 (task->state & TASK_NOLOAD) == 0)
 
+enum task_boost_type {
+	TASK_BOOST_NONE = 0,
+	TASK_BOOST_ON_MID,
+	TASK_BOOST_ON_MAX,
+	TASK_BOOST_STRICT_MAX,
+	TASK_BOOST_END,
+};
+
 #ifdef CONFIG_DEBUG_ATOMIC_SLEEP
 
 #define __set_task_state(tsk, state_value)			\
