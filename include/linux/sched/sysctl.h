@@ -40,6 +40,9 @@ extern unsigned int sysctl_sched_group_downmigrate_pct;
 extern unsigned int sysctl_sched_walt_rotate_big_tasks;
 extern unsigned int sysctl_sched_min_task_util_for_boost_colocation;
 extern unsigned int sysctl_sched_little_cluster_coloc_fmin_khz;
+extern unsigned int sysctl_walt_rtg_cfs_boost_prio;
+extern unsigned int sysctl_sched_prefer_spread;
+extern unsigned int sysctl_sched_task_unfilter_nr_windows;
 
 extern int
 walt_proc_update_handler(struct ctl_table *table, int write,
