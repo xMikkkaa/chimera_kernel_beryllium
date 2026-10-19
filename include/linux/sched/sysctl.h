@@ -44,6 +44,10 @@ extern unsigned int sysctl_walt_rtg_cfs_boost_prio;
 extern unsigned int sysctl_sched_prefer_spread;
 extern unsigned int sysctl_sched_task_unfilter_nr_windows;
 extern unsigned int sysctl_sched_many_wakeup_threshold;
+extern unsigned int sysctl_sched_busy_hyst_enable_cpus;
+extern unsigned int sysctl_sched_busy_hyst;
+extern unsigned int sysctl_sched_coloc_busy_hyst_enable_cpus;
+extern unsigned int sysctl_sched_coloc_busy_hyst;
 
 extern int
 walt_proc_update_handler(struct ctl_table *table, int write,
