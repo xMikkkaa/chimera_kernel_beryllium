@@ -5821,6 +5821,8 @@ static int wake_affine(struct sched_domain *sd, struct task_struct *p,
 }
 
 
+static inline int per_task_boost(struct task_struct *p);
+
 static inline bool __task_fits(struct task_struct *p, int cpu, int util)
 {
 	unsigned int margin;
@@ -5839,12 +5841,19 @@ static inline bool task_fits_max(struct task_struct *p, int cpu)
 {
 	unsigned long capacity = capacity_orig_of(cpu);
 	unsigned long max_capacity = cpu_rq(cpu)->rd->max_cpu_capacity.val;
+	unsigned int task_boost = per_task_boost(p);
 
 	if (capacity == max_capacity)
 		return true;
 
-	if (task_boost_policy(p) == SCHED_BOOST_ON_BIG)
+	if (is_min_capacity_cpu(cpu)) {
+		if (task_boost_policy(p) == SCHED_BOOST_ON_BIG ||
+		    task_boost > 0 ||
+		    walt_should_kick_upmigrate(p, cpu))
+			return false;
+	} else if (task_boost > TASK_BOOST_ON_MID) {
 		return false;
+	}
 
 	return __task_fits(p, cpu, 0);
 }
