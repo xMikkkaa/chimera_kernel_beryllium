@@ -56,6 +56,7 @@ extern unsigned int sysctl_sched_coloc_busy_hyst_enable_cpus;
 extern unsigned int sysctl_sched_coloc_busy_hyst_cpu[];
 extern unsigned int sysctl_sched_coloc_busy_hyst_cpu_busy_pct[];
 extern unsigned int sysctl_sched_coloc_busy_hyst_max_ms;
+extern unsigned int sysctl_sched_coloc_downmigrate_ns;
 
 extern int
 walt_proc_update_handler(struct ctl_table *table, int write,

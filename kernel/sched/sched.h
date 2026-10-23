@@ -2612,6 +2612,7 @@ struct related_thread_group {
 	bool skip_min;
 	struct rcu_head rcu;
 	u64 last_update;
+	u64 downmigrate_ts;
 	u64 start_ts;
 };
 

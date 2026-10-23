@@ -2564,6 +2564,8 @@ unsigned int __read_mostly sysctl_sched_group_upmigrate_pct = 42;
 unsigned int __read_mostly sched_group_downmigrate = 19000000;
 unsigned int __read_mostly sysctl_sched_group_downmigrate_pct = 12;
 
+unsigned int __read_mostly sysctl_sched_coloc_downmigrate_ns;
+
 static int
 group_will_fit(struct walt_sched_cluster *cluster, struct related_thread_group *grp,
 						u64 demand, bool group_boost)
@@ -2612,6 +2614,31 @@ static struct walt_sched_cluster *best_cluster(struct related_thread_group *grp,
 	}
 
 	return sched_cluster[0];
+}
+
+static void update_best_cluster(struct related_thread_group *grp,
+				u64 demand, bool boost)
+{
+	struct walt_sched_cluster *cluster = best_cluster(grp, demand, boost);
+	bool downmigrate;
+
+	downmigrate = is_min_capacity_cluster(cluster) &&
+			grp->preferred_cluster &&
+			!is_min_capacity_cluster(grp->preferred_cluster);
+
+	if (downmigrate && sysctl_sched_coloc_downmigrate_ns) {
+		if (!grp->downmigrate_ts) {
+			grp->downmigrate_ts = grp->last_update;
+			return;
+		}
+		if (grp->last_update - grp->downmigrate_ts <=
+				sysctl_sched_coloc_downmigrate_ns)
+			return;
+	}
+
+	grp->downmigrate_ts = 0;
+	grp->preferred_cluster = cluster;
+	grp->skip_min = !is_min_capacity_cluster(cluster);
 }
 
 int preferred_cluster(struct walt_sched_cluster *cluster, struct task_struct *p)
@@ -2673,10 +2700,8 @@ static void _set_preferred_cluster(struct related_thread_group *grp)
 
 	}
 
-	grp->preferred_cluster = best_cluster(grp,
-			combined_demand, group_boost);
-	grp->skip_min = !is_min_capacity_cluster(grp->preferred_cluster);
-	grp->last_update = sched_ktime_clock();
+	grp->last_update = wallclock;
+	update_best_cluster(grp, combined_demand, group_boost);
 	trace_sched_set_preferred_cluster(grp, combined_demand);
 out:
 	if (grp->id == DEFAULT_CGROUP_COLOC_ID
