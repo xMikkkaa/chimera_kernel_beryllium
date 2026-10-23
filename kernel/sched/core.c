@@ -3151,14 +3151,6 @@ static void __sched_fork(unsigned long clone_flags, struct task_struct *p)
 	sched_fork_bore(p);
 #endif
 
-#ifdef CONFIG_SCHED_BORE
-	sched_fork_bore(p);
-#endif
-
-#ifdef CONFIG_SCHED_BORE
-	sched_fork_bore(p);
-#endif
-
 	INIT_LIST_HEAD(&p->se.group_node);
 
 #ifdef CONFIG_FAIR_GROUP_SCHED
@@ -3410,6 +3402,13 @@ int sched_fork(unsigned long clone_flags, struct task_struct *p)
 	put_cpu();
 	return 0;
 }
+
+#ifdef CONFIG_SCHED_BORE
+void sched_post_fork(struct task_struct *p)
+{
+	sched_post_fork_bore(p);
+}
+#endif /* CONFIG_SCHED_BORE */
 
 unsigned long to_ratio(u64 period, u64 runtime)
 {
@@ -9334,6 +9333,11 @@ void __init sched_init(void)
 {
 	int i, j;
 	unsigned long alloc_size = 0, ptr;
+
+#ifdef CONFIG_SCHED_BORE
+	sched_init_bore();
+	pr_info("BORE (Burst-Oriented Response Enhancer) CPU Scheduler modification 5.1.0 by Masahito Suzuki\n");
+#endif /* CONFIG_SCHED_BORE */
 
 	for (i = 0; i < WAIT_TABLE_SIZE; i++)
 		init_waitqueue_head(bit_wait_table + i);
