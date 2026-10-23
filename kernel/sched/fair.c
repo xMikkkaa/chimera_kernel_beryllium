@@ -7334,10 +7334,10 @@ cpu_util_next_walt(int cpu, struct task_struct *p, int dst_cpu)
 			if (dst_cpu != cpu)
 				util = max_t(long, util - task_util(p), 0);
 		} else if (dst_cpu == cpu) {
-			util += task_util(p);
+			util += uclamp_task(p);
 		}
 	} else if (dst_cpu == cpu) {
-		util += task_util(p);
+		util += uclamp_task(p);
 	}
 
 	return min_t(unsigned long, util, capacity_orig_of(cpu));
