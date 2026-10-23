@@ -69,7 +69,7 @@ struct sugov_cpu {
 
 	bool iowait_boost_pending;
 	unsigned int iowait_boost;
-	unsigned int iowait_boost_max;
+	unsigned long min;
 	u64 last_update;
 
 	struct sched_walt_cpu_load walt_load;
@@ -242,20 +242,19 @@ static void sugov_set_iowait_boost(struct sugov_cpu *sg_cpu, u64 time,
 
 		sg_cpu->iowait_boost_pending = true;
 
-		if (sg_cpu->iowait_boost) {
-			sg_cpu->iowait_boost <<= 1;
-			if (sg_cpu->iowait_boost > sg_cpu->iowait_boost_max)
-				sg_cpu->iowait_boost = sg_cpu->iowait_boost_max;
-		} else {
-			sg_cpu->iowait_boost = sg_cpu->sg_policy->policy->min;
-		}
+		if (sg_cpu->iowait_boost)
+			sg_cpu->iowait_boost =
+				min_t(unsigned int, sg_cpu->iowait_boost << 1,
+				      SCHED_CAPACITY_SCALE);
+		else
+			sg_cpu->iowait_boost = sg_cpu->min;
 	}
 }
 
 static void sugov_iowait_boost(struct sugov_cpu *sg_cpu, unsigned long *util,
 			       unsigned long *max)
 {
-	unsigned int boost_util, boost_max;
+	unsigned long boost;
 
 	if (!sg_cpu->iowait_boost)
 		return;
@@ -264,19 +263,14 @@ static void sugov_iowait_boost(struct sugov_cpu *sg_cpu, unsigned long *util,
 		sg_cpu->iowait_boost_pending = false;
 	} else {
 		sg_cpu->iowait_boost >>= 1;
-		if (sg_cpu->iowait_boost < sg_cpu->sg_policy->policy->min) {
+		if (sg_cpu->iowait_boost < sg_cpu->min) {
 			sg_cpu->iowait_boost = 0;
 			return;
 		}
 	}
 
-	boost_util = sg_cpu->iowait_boost;
-	boost_max = sg_cpu->iowait_boost_max;
-
-	if (*util * boost_max < *max * boost_util) {
-		*util = boost_util;
-		*max = boost_max;
-	}
+	boost = (sg_cpu->iowait_boost * *max) >> SCHED_CAPACITY_SHIFT;
+	*util = max(*util, boost);
 }
 
 static unsigned long freq_to_util(struct sugov_policy *sg_policy,
@@ -1064,7 +1058,8 @@ static int sugov_start(struct cpufreq_policy *policy)
 		sg_cpu->sg_policy = sg_policy;
 		sg_cpu->cpu = cpu;
 		sg_cpu->flags = 0;
-		sg_cpu->iowait_boost_max = policy->cpuinfo.max_freq;
+		sg_cpu->min = (SCHED_CAPACITY_SCALE * policy->cpuinfo.min_freq) /
+			      policy->cpuinfo.max_freq;
 	}
 
 	for_each_cpu(cpu, policy->cpus) {
