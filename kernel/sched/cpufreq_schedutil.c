@@ -215,7 +215,7 @@ static void sugov_get_util(unsigned long *util, unsigned long *max, int cpu)
 	*util = min(rq->cfs.avg.util_avg, cfs_max);
 	*max = cfs_max;
 
-	*util = boosted_cpu_util(cpu, &loadcpu->walt_load);
+	*util = cpu_util_freq_walt(cpu, &loadcpu->walt_load);
 
 	*util = uclamp_util_with(rq, *util, NULL);
 }
