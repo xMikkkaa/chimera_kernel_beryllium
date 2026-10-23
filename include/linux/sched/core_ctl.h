@@ -16,6 +16,7 @@
 
 #define MAX_CPUS_PER_CLUSTER 6
 #define MAX_CLUSTERS 2
+#define MAX_MARGIN_LEVELS (MAX_CLUSTERS - 1)
 
 struct core_ctl_notif_data {
 	unsigned int nr_big;

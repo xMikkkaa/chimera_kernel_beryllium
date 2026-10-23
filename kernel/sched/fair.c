@@ -162,9 +162,14 @@ unsigned int sysctl_sched_cfs_bandwidth_slice = 5000UL;
  * The margin used when comparing utilization with CPU capacity:
  * util * margin < capacity * 1024
  */
-unsigned int sysctl_sched_capacity_margin = 1078; /* ~5% margin */
-unsigned int sysctl_sched_capacity_margin_down = 1205; /* ~15% margin */
-#define capacity_margin sysctl_sched_capacity_margin
+unsigned int sysctl_sched_capacity_margin_up[MAX_MARGIN_LEVELS] = {
+			[0 ... MAX_MARGIN_LEVELS-1] = 1078}; /* ~5% margin */
+unsigned int sysctl_sched_capacity_margin_down[MAX_MARGIN_LEVELS] = {
+			[0 ... MAX_MARGIN_LEVELS-1] = 1205}; /* ~15% margin */
+unsigned int sched_capacity_margin_up[NR_CPUS] = {
+			[0 ... NR_CPUS-1] = 1078}; /* ~5% margin */
+unsigned int sched_capacity_margin_down[NR_CPUS] = {
+			[0 ... NR_CPUS-1] = 1205}; /* ~15% margin */
 
 #ifdef CONFIG_SCHED_WALT
 /* 1ms default for 20ms window size scaled to 1024 */
@@ -5823,9 +5828,9 @@ static inline bool __task_fits(struct task_struct *p, int cpu, int util)
 	util += uclamp_task(p);
 
 	if (capacity_orig_of(task_cpu(p)) > capacity_orig_of(cpu))
-		margin = sysctl_sched_capacity_margin_down;
+		margin = sched_capacity_margin_down[task_cpu(p)];
 	else
-		margin = sysctl_sched_capacity_margin;
+		margin = sched_capacity_margin_up[task_cpu(p)];
 
 	return (capacity_orig_of(cpu) * 1024) > (util * margin);
 }
@@ -5866,9 +5871,9 @@ static inline bool task_fits_capacity(struct task_struct *p,
 	 * CPU.
 	 */
 	if (capacity_orig_of(task_cpu(p)) > capacity_orig_of(cpu))
-		margin = sysctl_sched_capacity_margin_down;
+		margin = sched_capacity_margin_down[task_cpu(p)];
 	else
-		margin = sysctl_sched_capacity_margin;
+		margin = sched_capacity_margin_up[task_cpu(p)];
 
 	return capacity * 1024 > uclamp_task(p) * margin;
 }
@@ -5887,13 +5892,14 @@ static inline bool task_demand_fits(struct task_struct *p, int cpu)
 static inline bool cpu_check_overutil_condition(int cpu,
 						unsigned long util)
 {
-	return (capacity_orig_of(cpu) * 1024) < (util * capacity_margin);
+	return (capacity_orig_of(cpu) * 1024) <
+			(util * sched_capacity_margin_up[cpu]);
 }
 
 bool __cpu_overutilized(int cpu, int delta)
 {
 	return (capacity_orig_of(cpu) * 1024) <
-			((cpu_util(cpu) + delta) * capacity_margin);
+			((cpu_util(cpu) + delta) * sched_capacity_margin_up[cpu]);
 }
 
 bool cpu_overutilized(int cpu)
@@ -7193,7 +7199,7 @@ static int wake_cap(struct task_struct *p, int cpu, int prev_cpu)
 	/* Bring task utilization in sync with prev_cpu */
 	sync_entity_load_avg(&p->se);
 
-	return min_cap * 1024 < uclamp_task_util(p) * capacity_margin;
+	return !task_fits_capacity(p, min_cap, cpu);
 }
 
 static inline int wake_to_idle(struct task_struct *p)
@@ -7368,7 +7374,7 @@ static void select_cpu_candidates(struct sched_domain *sd, cpumask_t *cpus,
 
 			util = uclamp_util_with(cpu_rq(cpu), util, p);
 
-			if (cpu_cap * 1024 < util * sysctl_sched_capacity_margin)
+			if (cpu_cap * 1024 < util * sched_capacity_margin_up[cpu])
 				continue;
 
 			if (spare_cap > max_spare_cap) {
