@@ -2038,11 +2038,14 @@ static inline unsigned long cpu_util(int cpu)
 	return __cpu_util(cpu, 0);
 }
 
+extern bool is_rtgb_active(void);
+
 struct sched_walt_cpu_load {
 	unsigned long prev_window_util;
 	unsigned long nl;
 	unsigned long pl;
 	u64 ws;
+	bool rtgb_active;
 };
 
 static inline unsigned long cpu_util_cum(int cpu, int delta)
@@ -2121,6 +2124,7 @@ cpu_util_freq_walt(int cpu, struct sched_walt_cpu_load *walt_load)
 		walt_load->nl = nl;
 		walt_load->pl = pl;
 		walt_load->ws = walt_load_reported_window;
+		walt_load->rtgb_active = is_rtgb_active();
 	}
 
 	return (util >= capacity) ? capacity : util;
