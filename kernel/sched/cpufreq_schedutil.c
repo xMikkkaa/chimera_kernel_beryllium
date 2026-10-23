@@ -462,6 +462,7 @@ static void sugov_update_single(struct update_util_data *hook, u64 time,
 					sg_cpu->walt_load.pl, flags);
 		sugov_iowait_boost(sg_cpu, &util, &max);
 		sugov_walt_adjust(sg_cpu, &util, &max);
+		util = uclamp_util_with(cpu_rq(sg_cpu->cpu), util, NULL);
 		next_f = get_next_freq(sg_policy, util, max);
 		/*
 		 * Do not reduce the frequency if the CPU has not been idle
@@ -521,6 +522,7 @@ static unsigned int sugov_next_freq_shared(struct sugov_cpu *sg_cpu, u64 time)
 		sugov_walt_adjust(j_sg_cpu, &util, &max);
 	}
 
+	util = uclamp_util_with(cpu_rq(sg_cpu->cpu), util, NULL);
 	return get_next_freq(sg_policy, util, max);
 }
 
