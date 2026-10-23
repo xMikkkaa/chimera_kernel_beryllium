@@ -2554,6 +2554,7 @@ unsigned int __read_mostly sysctl_sched_freq_aggregate_threshold_pct;
  * sched_group_upmigrate need to be up-migrated if possible.
  */
 unsigned int __read_mostly sched_group_upmigrate = 20000000;
+unsigned int __read_mostly sysctl_sched_conservative_pl;
 unsigned int __read_mostly sysctl_sched_group_upmigrate_pct = 100;
 
 /*

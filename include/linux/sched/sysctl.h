@@ -38,6 +38,7 @@ extern int
 walt_high_irqload_handler(struct ctl_table *table, int write,
 			  void __user *buffer, size_t *lenp, loff_t *ppos);
 extern unsigned int sysctl_sched_use_walt_cpu_util;
+extern unsigned int sysctl_sched_conservative_pl;
 extern unsigned int sysctl_sched_use_walt_task_util;
 extern unsigned int sysctl_sched_boost;
 extern unsigned int sysctl_sched_group_upmigrate_pct;
