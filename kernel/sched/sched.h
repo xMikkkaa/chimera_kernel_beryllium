@@ -1,6 +1,9 @@
 
 #include <linux/sched.h>
 #include <linux/sched/sysctl.h>
+#ifdef CONFIG_SCHED_BORE
+#include <linux/sched/bore.h>
+#endif
 #include <linux/sched/rt.h>
 #include <linux/sched/smt.h>
 #include <linux/u64_stats_sync.h>
@@ -1980,12 +1983,17 @@ extern unsigned int walt_disabled;
 
 static inline unsigned long task_util(struct task_struct *p)
 {
+	unsigned long util = p->se.avg.util_avg;
+
 #ifdef CONFIG_SCHED_WALT
 	if (!walt_disabled && sysctl_sched_use_walt_task_util)
-		return p->ravg.demand /
+		util = p->ravg.demand /
 		       (sched_ravg_window >> SCHED_CAPACITY_SHIFT);
 #endif
-	return p->se.avg.util_avg;
+#ifdef CONFIG_SCHED_BORE
+	util = max_t(unsigned long, util, bore_util(p));
+#endif
+	return util;
 }
 
 /*
@@ -2527,6 +2535,10 @@ unsigned long uclamp_util_with(struct rq *rq, unsigned long util,
 	unsigned long min_util = 0;
 	unsigned long max_util = 0;
 
+#ifdef CONFIG_SCHED_BORE
+	if (p)
+		util = max_t(unsigned long, util, bore_util(p));
+#endif
 	if (!static_branch_likely(&sched_uclamp_used))
 		return util;
 

@@ -12,6 +12,7 @@
  */
 
 #include <linux/anon_inodes.h>
+#include <linux/sched/bore.h>
 #include <linux/slab.h>
 #include <linux/init.h>
 #include <linux/unistd.h>
@@ -1961,6 +1962,11 @@ static __latent_entropy struct task_struct *copy_process(
 	p->start_time = ktime_get_ns();
 	p->real_start_time = ktime_get_boot_ns();
 
+#ifdef CONFIG_SCHED_BORE
+	if (likely(p->pid))
+		task_fork_bore(p, current, clone_flags, p->start_time);
+#endif /* CONFIG_SCHED_BORE */
+
 	/*
 	 * Make it visible to the rest of the system, but dont wake it up yet.
 	 * Need tasklist lock for parent etc handling!
@@ -2023,7 +2029,11 @@ static __latent_entropy struct task_struct *copy_process(
 			}
 
 			p->signal->tty = tty_kref_get(current->signal->tty);
+#ifdef CONFIG_SCHED_BORE
+			list_add_tail_rcu(&p->sibling, &p->real_parent->children);
+#else
 			list_add_tail(&p->sibling, &p->real_parent->children);
+#endif
 			list_add_tail_rcu(&p->tasks, &init_task.tasks);
 			attach_pid(p, PIDTYPE_TGID);
 			attach_pid(p, PIDTYPE_PGID);
@@ -2048,9 +2058,6 @@ static __latent_entropy struct task_struct *copy_process(
 	write_unlock_irq(&tasklist_lock);
 
 	proc_fork_connector(p);
-#ifdef CONFIG_SCHED_BORE
-	sched_post_fork(p);
-#endif /* CONFIG_SCHED_BORE */
 	cgroup_post_fork(p);
 	threadgroup_change_end(current);
 	perf_event_fork(p);

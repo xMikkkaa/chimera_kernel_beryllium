@@ -238,6 +238,9 @@ static void sugov_get_util(unsigned long *util, unsigned long *max, int cpu)
 	*util = cpu_util_freq_walt(cpu, &loadcpu->walt_load);
 
 	*util = uclamp_util_with(rq, *util, NULL);
+#ifdef CONFIG_SCHED_BORE
+	*util = max_t(unsigned long, *util, bore_util(rq->curr));
+#endif
 }
 
 static void sugov_set_iowait_boost(struct sugov_cpu *sg_cpu, u64 time,
