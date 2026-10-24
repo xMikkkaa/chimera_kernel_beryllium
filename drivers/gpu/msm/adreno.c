@@ -70,6 +70,7 @@ static struct devfreq_msm_adreno_tz_data adreno_tz_data = {
 		.max = 350,
 	},
 	.device_id = KGSL_DEVICE_3D0,
+	.mod_percent = 100,
 };
 
 static const struct kgsl_functable adreno_functable;

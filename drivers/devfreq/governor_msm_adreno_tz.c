@@ -163,6 +163,33 @@ static ssize_t suspend_time_show(struct device *dev,
 	return snprintf(buf, PAGE_SIZE, "%llu\n", time_diff);
 }
 
+static ssize_t mod_percent_store(struct device *dev,
+		struct device_attribute *attr,
+		const char *buf, size_t count)
+{
+	int ret;
+	unsigned int val;
+	struct devfreq *devfreq = to_devfreq(dev);
+	struct devfreq_msm_adreno_tz_data *priv = devfreq->data;
+
+	ret = kstrtou32(buf, 0, &val);
+	if (ret)
+		return ret;
+
+	priv->mod_percent = clamp_t(u32, val, 10, 1000);
+
+	return count;
+}
+
+static ssize_t mod_percent_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct devfreq *devfreq = to_devfreq(dev);
+	struct devfreq_msm_adreno_tz_data *priv = devfreq->data;
+
+	return snprintf(buf, PAGE_SIZE, "%u\n", priv->mod_percent);
+}
+
 #if 1
 static DEVICE_ATTR(adrenoboost, 0644,
 		adrenoboost_show, adrenoboost_save);
@@ -174,9 +201,12 @@ static DEVICE_ATTR(suspend_time, 0444,
 		suspend_time_show,
 		NULL);
 
+static DEVICE_ATTR(mod_percent, 0644, mod_percent_show, mod_percent_store);
+
 static const struct device_attribute *adreno_tz_attr_list[] = {
 		&dev_attr_gpu_load,
 		&dev_attr_suspend_time,
+		&dev_attr_mod_percent,
 #if 1
 		&dev_attr_adrenoboost,
 #endif
@@ -401,6 +431,7 @@ static int tz_get_target_freq(struct devfreq *devfreq, unsigned long *freq)
 	int val, level = 0;
 	unsigned int scm_data[4];
 	int context_count = 0;
+	u64 busy_time;
 
 	/* keeps stats.private_data == NULL   */
 	result = devfreq->profile->get_dev_status(devfreq->dev.parent, &stats);
@@ -411,6 +442,14 @@ static int tz_get_target_freq(struct devfreq *devfreq, unsigned long *freq)
 
 	*freq = stats.current_frequency;
 	priv->bin.total_time += stats.total_time;
+
+	/* Update gpu busy time as per mod_percent */
+	busy_time = stats.busy_time * priv->mod_percent;
+	do_div(busy_time, 100);
+
+	/* busy_time should not go over total_time */
+	stats.busy_time = min_t(u64, busy_time, stats.total_time);
+
 #if 1
 	// scale busy time up based on adrenoboost parameter, only if MIN_BUSY exceeded...
 	if ((unsigned int)(priv->bin.busy_time + stats.busy_time) >= MIN_BUSY) {
