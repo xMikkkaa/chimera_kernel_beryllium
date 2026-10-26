@@ -15,6 +15,7 @@
 #include <linux/mmu_notifier.h>
 #include <linux/page_idle.h>
 #include <linux/shmem_fs.h>
+#include <linux/susfs.h>
 
 #include <asm/elf.h>
 #include <asm/uaccess.h>
@@ -194,6 +195,14 @@ m_next_vma(struct proc_maps_private *priv, struct vm_area_struct *vma)
 	return vma->vm_next ?: priv->tail_vma;
 }
 
+static struct vm_area_struct *
+susfs_next_vma(struct proc_maps_private *priv, struct vm_area_struct *vma)
+{
+	while (vma && susfs_skip_hidden_vma(vma))
+		vma = m_next_vma(priv, vma);
+	return vma;
+}
+
 static void m_cache_vma(struct seq_file *m, struct vm_area_struct *vma)
 {
 	if (m->count < m->size)	/* vma is copied successfully */
@@ -228,6 +237,7 @@ static void *m_start(struct seq_file *m, loff_t *ppos)
 		vma = find_vma(mm, last_addr - 1);
 		if (vma && vma->vm_start <= last_addr)
 			vma = m_next_vma(priv, vma);
+		vma = susfs_next_vma(priv, vma);
 		if (vma)
 			return vma;
 	}
@@ -238,7 +248,9 @@ static void *m_start(struct seq_file *m, loff_t *ppos)
 			m->version = vma->vm_start;
 			vma = vma->vm_next;
 		}
-		return vma;
+		vma = susfs_next_vma(priv, vma);
+		if (vma)
+			return vma;
 	}
 
 	/* we do not bother to update m->version in this case */
@@ -255,7 +267,7 @@ static void *m_next(struct seq_file *m, void *v, loff_t *pos)
 	struct vm_area_struct *next;
 
 	(*pos)++;
-	next = m_next_vma(priv, v);
+	next = susfs_next_vma(priv, m_next_vma(priv, v));
 	if (!next)
 		vma_stop(priv);
 	return next;

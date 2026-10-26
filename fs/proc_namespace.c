@@ -10,6 +10,7 @@
 #include <linux/nsproxy.h>
 #include <linux/security.h>
 #include <linux/fs_struct.h>
+#include <linux/susfs.h>
 #include "proc/internal.h" /* only for get_proc_task() in ->open() */
 
 #include "pnode.h"
@@ -104,7 +105,11 @@ static int show_vfsmnt(struct seq_file *m, struct vfsmount *mnt)
 		if (err)
 			goto out;
 	} else {
-		mangle(m, r->mnt_devname ? r->mnt_devname : "none");
+		const char *devname = r->mnt_devname;
+		const char *spoofed;
+
+		spoofed = susfs_get_spoofed_mount_source(mnt, devname);
+		mangle(m, spoofed ? spoofed : (devname ? devname : "none"));
 	}
 	seq_putc(m, ' ');
 	/* mountpoints outside of chroot jail will give SEQ_SKIP on this */
@@ -134,8 +139,12 @@ static int show_mountinfo(struct seq_file *m, struct vfsmount *mnt)
 	struct super_block *sb = mnt->mnt_sb;
 	struct path mnt_path = { .dentry = mnt->mnt_root, .mnt = mnt };
 	int err;
+	int mnt_id, parent_id;
 
-	seq_printf(m, "%i %i %u:%u ", r->mnt_id, r->mnt_parent->mnt_id,
+	mnt_id = susfs_spoof_mnt_id(&p->susfs_id_map, r->mnt_id);
+	parent_id = susfs_lookup_mnt_id(&p->susfs_id_map,
+					r->mnt_parent->mnt_id);
+	seq_printf(m, "%i %i %u:%u ", mnt_id, parent_id,
 		   MAJOR(sb->s_dev), MINOR(sb->s_dev));
 	if (sb->s_op->show_path) {
 		err = sb->s_op->show_path(m, mnt->mnt_root);
@@ -156,13 +165,18 @@ static int show_mountinfo(struct seq_file *m, struct vfsmount *mnt)
 
 	/* Tagged fields ("foo:X" or "bar") */
 	if (IS_MNT_SHARED(r))
-		seq_printf(m, " shared:%i", r->mnt_group_id);
+		seq_printf(m, " shared:%i",
+			   susfs_spoof_mnt_id(&p->susfs_peer_map,
+					      r->mnt_group_id));
 	if (IS_MNT_SLAVE(r)) {
 		int master = r->mnt_master->mnt_group_id;
 		int dom = get_dominating_id(r, &p->root);
-		seq_printf(m, " master:%i", master);
+
+		seq_printf(m, " master:%i",
+			   susfs_spoof_mnt_id(&p->susfs_peer_map, master));
 		if (dom && dom != master)
-			seq_printf(m, " propagate_from:%i", dom);
+			seq_printf(m, " propagate_from:%i",
+				   susfs_spoof_mnt_id(&p->susfs_peer_map, dom));
 	}
 	if (IS_MNT_UNBINDABLE(r))
 		seq_puts(m, " unbindable");
@@ -176,7 +190,11 @@ static int show_mountinfo(struct seq_file *m, struct vfsmount *mnt)
 		if (err)
 			goto out;
 	} else {
-		mangle(m, r->mnt_devname ? r->mnt_devname : "none");
+		const char *devname = r->mnt_devname;
+		const char *spoofed;
+
+		spoofed = susfs_get_spoofed_mount_source(mnt, devname);
+		mangle(m, spoofed ? spoofed : (devname ? devname : "none"));
 	}
 	seq_puts(m, sb->s_flags & MS_RDONLY ? " ro" : " rw");
 	err = show_sb_opts(m, sb);
@@ -246,9 +264,20 @@ static int mounts_open_common(struct inode *inode, struct file *file,
 	struct proc_mounts *p;
 	struct seq_file *m;
 	int ret = -EINVAL;
+	kuid_t reader_uid, target_uid;
 
 	if (!task)
 		goto err;
+
+	/* Block cross-process mountinfo reads for app processes to hide
+	 * mount namespace divergence from detection tools */
+	reader_uid = current_uid();
+	target_uid = task_uid(task);
+	if (reader_uid.val >= 10000 && !uid_eq(reader_uid, target_uid)) {
+		put_task_struct(task);
+		ret = -EACCES;
+		goto err;
+	}
 
 	task_lock(task);
 	nsp = task->nsproxy;
