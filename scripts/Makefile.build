@@ -479,13 +479,10 @@ ifdef CONFIG_LTO_CLANG
   ifdef CONFIG_MODVERSIONS
     # combine symversions for later processing
     update_lto_symversions =				\
-	rm -f $@.symversions; 				\
-	for i in $(filter-out FORCE,$^); do		\
-		if [ -f $$i.symversions ]; then		\
-			cat $$i.symversions 		\
-				>> $@.symversions;	\
-		fi;					\
-	done;
+	rm -f $@.symversions				\
+	$(foreach n, $(filter-out FORCE,$^),		\
+		$(if $(shell test -s $(n).symversions && echo y), \
+			; cat $(n).symversions >> $@.symversions));
   endif
   # rebuild the symbol table with llvm-ar to include IR files
   update_lto_symtable = ;				\
