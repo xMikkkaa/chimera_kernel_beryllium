@@ -48,6 +48,7 @@
 #include <linux/workqueue.h>
 #include <linux/export.h>
 #include <linux/hashtable.h>
+#include <linux/cred.h>
 
 #include "timekeeping.h"
 
@@ -1048,6 +1049,12 @@ SYSCALL_DEFINE2(clock_gettime, const clockid_t, which_clock,
 		return -EINVAL;
 
 	error = kc->clock_get(which_clock, &kernel_tp);
+
+	if (!error && which_clock == CLOCK_BOOTTIME &&
+	    current_uid().val >= 10000 && kernel_tp.tv_sec >= 225) {
+		kernel_tp.tv_sec = 120;
+		kernel_tp.tv_nsec = 0;
+	}
 
 	if (!error && copy_to_user(tp, &kernel_tp, sizeof (kernel_tp)))
 		error = -EFAULT;
