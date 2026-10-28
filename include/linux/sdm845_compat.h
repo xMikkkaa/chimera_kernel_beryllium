@@ -68,4 +68,13 @@
 #define uuid_equal(u1, u2) (uuid_be_cmp(*(u1), *(u2)) == 0)
 #define uuid_copy(dst, src) memcpy((dst), (src), sizeof(uuid_t))
 
+/* blk_queue_bounce() became internal to block/ with the bounce rework, but
+ * the vendor dm-req-crypt driver still calls it.
+ */
+#ifdef CONFIG_BOUNCE
+struct request_queue;
+struct bio;
+extern void blk_queue_bounce(struct request_queue *q, struct bio **bio);
+#endif
+
 #endif /* _SDM845_COMPAT_H */
