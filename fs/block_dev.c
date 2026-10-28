@@ -778,7 +778,8 @@ int bdev_dax_supported(struct super_block *sb, int blocksize)
 	int err;
 
 	if (blocksize != PAGE_SIZE) {
-		vfs_msg(sb, KERN_ERR, "error: unsupported blocksize for dax");
+		pr_err("VFS (%s): error: unsupported blocksize for dax\n",
+				sb->s_id);
 		return -EINVAL;
 	}
 
@@ -786,16 +787,16 @@ int bdev_dax_supported(struct super_block *sb, int blocksize)
 	if (err < 0) {
 		switch (err) {
 		case -EOPNOTSUPP:
-			vfs_msg(sb, KERN_ERR,
-				"error: device does not support dax");
+			pr_err("VFS (%s): error: device does not support dax\n",
+					sb->s_id);
 			break;
 		case -EINVAL:
-			vfs_msg(sb, KERN_ERR,
-				"error: unaligned partition for dax");
+			pr_err("VFS (%s): error: unaligned partition for dax\n",
+					sb->s_id);
 			break;
 		default:
-			vfs_msg(sb, KERN_ERR,
-				"error: dax access failed (%d)", err);
+			pr_err("VFS (%s): error: dax access failed (%d)\n",
+					sb->s_id, err);
 		}
 		return err;
 	}
