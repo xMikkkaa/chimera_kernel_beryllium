@@ -2356,7 +2356,7 @@ scsi_ioctl_reset(struct scsi_device *dev, int __user *arg)
 		goto out_put_autopm_host;
 	}
 	blk_rq_init(NULL, rq);
-	scsi_req_init(rq);
+	scsi_req_init(scsi_req(rq));
 	scmd->request = rq;
 	scmd->cmnd = scsi_req(rq)->cmd;
 
