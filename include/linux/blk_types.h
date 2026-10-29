@@ -160,7 +160,7 @@ struct bio {
  * ensures blk_update_request does not free the bios or request, this is done
  * at the dm level
  */
-#define BIO_DONTFREE	10
+#define BIO_DONTFREE	0	/* keep clear of BIO_TRACE_COMPLETION (10) */
 #define BIO_INLINECRYPT	11
 
 /*
