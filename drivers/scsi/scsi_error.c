@@ -291,7 +291,7 @@ enum blk_eh_timer_return scsi_times_out(struct request *req)
 
 		set_host_byte(scmd, DID_TIME_OUT);
 		if (!scsi_eh_scmd_add(scmd, SCSI_EH_CANCEL_CMD))
-			rtn = BLK_EH_HANDLED;
+			rtn = BLK_EH_DONE;
 	}
 
 	return rtn;

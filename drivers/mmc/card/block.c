@@ -3576,7 +3576,7 @@ static enum blk_eh_timer_return mmc_blk_cmdq_req_timed_out(struct request *req)
 		return BLK_EH_DONE;
 
 	set_bit(CMDQ_STATE_REQ_TIMED_OUT, &ctx_info->curr_state);
-	return BLK_EH_HANDLED;
+	return BLK_EH_DONE;
 }
 
 /*
