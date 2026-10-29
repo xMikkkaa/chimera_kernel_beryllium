@@ -1497,8 +1497,10 @@ static void cleanup_mapped_device(struct mapped_device *md)
 		kthread_stop(md->kworker_task);
 	mempool_destroy(md->io_pool);
 	mempool_destroy(md->rq_pool);
-	if (md->bs)
-		bioset_free(md->bs);
+	if (md->bs) {
+		bioset_exit(md->bs);
+		kfree(md->bs);
+	}
 
 	if (md->disk) {
 		spin_lock(&_minor_lock);
@@ -1663,7 +1665,8 @@ static void __bind_mempools(struct mapped_device *md, struct dm_table *t)
 			 * Reload bioset because front_pad may have changed
 			 * because a different table was loaded.
 			 */
-			bioset_free(md->bs);
+			bioset_exit(md->bs);
+			kfree(md->bs);
 			md->bs = p->bs;
 			p->bs = NULL;
 		}
@@ -2611,9 +2614,15 @@ struct dm_md_mempools *dm_alloc_md_mempools(struct mapped_device *md, unsigned t
 			goto out;
 	}
 
-	pools->bs = bioset_create(pool_size, front_pad, BIOSET_NEED_RESCUER);
+	pools->bs = kzalloc(sizeof(*pools->bs), GFP_KERNEL);
 	if (!pools->bs)
 		goto out;
+
+	if (bioset_init(pools->bs, pool_size, front_pad, BIOSET_NEED_RESCUER)) {
+		kfree(pools->bs);
+		pools->bs = NULL;
+		goto out;
+	}
 
 	if (integrity && bioset_integrity_create(pools->bs, pool_size))
 		goto out;
@@ -2634,8 +2643,10 @@ void dm_free_md_mempools(struct dm_md_mempools *pools)
 	mempool_destroy(pools->io_pool);
 	mempool_destroy(pools->rq_pool);
 
-	if (pools->bs)
-		bioset_free(pools->bs);
+	if (pools->bs) {
+		bioset_exit(pools->bs);
+		kfree(pools->bs);
+	}
 
 	kfree(pools);
 }

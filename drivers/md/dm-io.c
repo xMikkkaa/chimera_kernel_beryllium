@@ -58,10 +58,16 @@ struct dm_io_client *dm_io_client_create(void)
 	if (!client->pool)
 		goto bad;
 
-	client->bios = bioset_create(min_ios, 0, (BIOSET_NEED_BVECS |
-						  BIOSET_NEED_RESCUER));
+	client->bios = kzalloc(sizeof(*client->bios), GFP_KERNEL);
 	if (!client->bios)
 		goto bad;
+
+	if (bioset_init(client->bios, min_ios, 0, (BIOSET_NEED_BVECS |
+						   BIOSET_NEED_RESCUER))) {
+		kfree(client->bios);
+		client->bios = NULL;
+		goto bad;
+	}
 
 	return client;
 
@@ -75,7 +81,8 @@ EXPORT_SYMBOL(dm_io_client_create);
 void dm_io_client_destroy(struct dm_io_client *client)
 {
 	mempool_destroy(client->pool);
-	bioset_free(client->bios);
+	bioset_exit(client->bios);
+	kfree(client->bios);
 	kfree(client);
 }
 EXPORT_SYMBOL(dm_io_client_destroy);

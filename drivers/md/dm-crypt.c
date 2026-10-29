@@ -1589,8 +1589,10 @@ static void crypt_dtr(struct dm_target *ti)
 
 	crypt_free_tfms(cc);
 
-	if (cc->bs)
-		bioset_free(cc->bs);
+	if (cc->bs) {
+		bioset_exit(cc->bs);
+		kfree(cc->bs);
+	}
 
 	mempool_destroy(cc->page_pool);
 	mempool_destroy(cc->req_pool);
@@ -1845,9 +1847,16 @@ static int crypt_ctr(struct dm_target *ti, unsigned int argc, char **argv)
 		goto bad;
 	}
 
-	cc->bs = bioset_create(MIN_IOS, 0, (BIOSET_NEED_BVECS |
-					    BIOSET_NEED_RESCUER));
+	cc->bs = kzalloc(sizeof(*cc->bs), GFP_KERNEL);
 	if (!cc->bs) {
+		ti->error = "Cannot allocate crypt bioset";
+		goto bad;
+	}
+
+	if (bioset_init(cc->bs, MIN_IOS, 0, (BIOSET_NEED_BVECS |
+					     BIOSET_NEED_RESCUER))) {
+		kfree(cc->bs);
+		cc->bs = NULL;
 		ti->error = "Cannot allocate crypt bioset";
 		goto bad;
 	}

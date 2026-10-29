@@ -37,15 +37,24 @@ static struct bio_set *f2fs_bioset;
 
 int __init f2fs_init_bioset(void)
 {
-	f2fs_bioset = bioset_create(F2FS_BIO_POOL_SIZE, 0, BIOSET_NEED_BVECS);
+	f2fs_bioset = kzalloc(sizeof(*f2fs_bioset), GFP_KERNEL);
 	if (!f2fs_bioset)
 		return -ENOMEM;
+
+	if (bioset_init(f2fs_bioset, F2FS_BIO_POOL_SIZE, 0,
+			BIOSET_NEED_BVECS)) {
+		kfree(f2fs_bioset);
+		f2fs_bioset = NULL;
+		return -ENOMEM;
+	}
+
 	return 0;
 }
 
 void f2fs_destroy_bioset(void)
 {
-	bioset_free(f2fs_bioset);
+	bioset_exit(f2fs_bioset);
+	kfree(f2fs_bioset);
 }
 
 static inline struct bio *__f2fs_bio_alloc(gfp_t gfp_mask,
