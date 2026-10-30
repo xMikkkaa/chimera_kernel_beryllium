@@ -98,6 +98,16 @@ config MQ_IOSCHED_KYBER
 	  synchronous writes, it will self-tune queue depths to achieve that
 	  goal.
 
+config MQ_IOSCHED_CPQ
+	tristate "CPQ I/O scheduler"
+	default y
+	---help---
+	  CPQ (Custom Priority Queue) I/O scheduler for BLK-MQ. It groups
+	  requests by I/O priority class and foreground/background, and
+	  dispatches them from per-direction rb-trees with deadline and
+	  priority-aging. The scheduler is derived from a
+	  reverse-engineering of Xiaomi's proprietary cpq.ko module.
+
 config IOSCHED_BFQ
 	tristate "BFQ I/O scheduler"
 	default n
