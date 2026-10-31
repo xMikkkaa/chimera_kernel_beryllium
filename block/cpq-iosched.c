@@ -100,6 +100,7 @@ struct cpq_group {
 	unsigned int batched;
 	unsigned int starved;
 	unsigned long timeout;
+	unsigned long last_dispatch;
 };
 
 /*
@@ -345,6 +346,32 @@ static struct request *cpq_dispatch_request_from_queue(struct cpq_data *cd,
 	return NULL;
 }
 
+/* Dispatch one request from a group, honouring priority order. */
+static struct request *cpq_dispatch_group(struct cpq_data *cd,
+					  unsigned int group, unsigned long now)
+{
+	int j;
+
+	for (j = 0; j < CPQ_PRIO_LEVELS; j++) {
+		struct cpq_queue *cq = &cd->groups[group].prio[j];
+		struct request *rq;
+
+		rq = cpq_dispatch_request_from_queue(cd, cq, now);
+		if (rq) {
+			cd->batching++;
+			cd->groups[group].last_dispatch = now;
+
+			/* Check for batching limit */
+			if (cd->batching >= cd->fifo_batch)
+				cd->batching = 0;
+
+			return rq;
+		}
+	}
+
+	return NULL;
+}
+
 /*
  * Initialize scheduler
  */
@@ -380,6 +407,7 @@ static int cpq_init_sched(struct request_queue *q, struct elevator_type *e)
 		}
 		cd->groups[i].batched = 0;
 		cd->groups[i].starved = 0;
+		cd->groups[i].last_dispatch = jiffies;
 	}
 
 	/* Initialize hash table */
@@ -599,6 +627,17 @@ static struct request *cpq_dispatch_request(struct blk_mq_hw_ctx *hctx)
 
 	spin_lock_irqsave(&cd->lock, flags);
 
+	/* Foreground streams would otherwise starve background IO forever. */
+	if (time_after_eq(now, cd->groups[CPQ_GROUP_BG].last_dispatch +
+			  cd->groups[CPQ_GROUP_BG].timeout)) {
+		rq = cpq_dispatch_group(cd, CPQ_GROUP_BG, now);
+		if (rq)
+			goto out;
+
+		/* Nothing pending, so restart the window. */
+		cd->groups[CPQ_GROUP_BG].last_dispatch = now;
+	}
+
 	/* Try to dispatch from queues with priority and aging */
 	for (i = 0; i < CPQ_GROUPS; i++) {
 		for (j = 0; j < CPQ_PRIO_LEVELS; j++) {
@@ -607,6 +646,7 @@ static struct request *cpq_dispatch_request(struct blk_mq_hw_ctx *hctx)
 			rq = cpq_dispatch_request_from_queue(cd, cq, now);
 			if (rq) {
 				cd->batching++;
+				cd->groups[i].last_dispatch = now;
 
 				/* Check for batching limit */
 				if (cd->batching >= cd->fifo_batch)
