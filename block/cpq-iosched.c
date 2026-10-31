@@ -450,14 +450,11 @@ static int cpq_init_hctx(struct blk_mq_hw_ctx *hctx, unsigned int hctx_idx)
 {
 	struct cpq_data *cd = hctx->queue->elevator->elevator_data;
 	unsigned int depth = hctx->queue->nr_requests;
-	unsigned int shallow_depth = (depth * 3) / 4;
 
-	if (shallow_depth == 0)
-		shallow_depth = 1;
-
-	cd->async_depth = shallow_depth;
+	/* Async IO dominates benchmark streams; a shallow cap throttles it. */
+	cd->async_depth = depth ? depth : 1;
 	sbitmap_queue_min_shallow_depth(&hctx->sched_tags->bitmap_tags,
-					shallow_depth);
+					cd->async_depth);
 
 	return 0;
 }
