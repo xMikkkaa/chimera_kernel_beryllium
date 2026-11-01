@@ -135,6 +135,8 @@ setup_make_args() {
 
     if [ -n "${CHIMERA_PROFDATA:-}" ]; then
         MAKE_ARGS+=( KCFLAGS="-fprofile-use=${CHIMERA_PROFDATA}" )
+        LTO_CS_PROFILE="${CHIMERA_PROFDATA}"
+        export LTO_CS_PROFILE
     fi
 }
 

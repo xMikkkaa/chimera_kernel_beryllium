@@ -765,6 +765,12 @@ LDFLAGS += $(LD_FLAGS_LTO_CLANG)
 LDFLAGS += -mllvm -hot-cold-split=true
 KBUILD_LDFLAGS_MODULE += $(LD_FLAGS_LTO_CLANG)
 
+# The lld backend recompiles the merged IR, so it needs the profile too; the
+# clang driver only adds this when it drives the link itself.
+ifneq ($(LTO_CS_PROFILE),)
+LDFLAGS += --lto-cs-profile-file=$(LTO_CS_PROFILE)
+endif
+
 KBUILD_LDFLAGS_MODULE += -T $(srctree)/scripts/module-lto.lds
 
 # allow disabling only clang LTO where needed
