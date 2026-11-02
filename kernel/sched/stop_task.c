@@ -1,5 +1,5 @@
 #include "sched.h"
-#include "walt/walt.h"
+#include "walt.h"
 
 /*
  * stop-task scheduling class.

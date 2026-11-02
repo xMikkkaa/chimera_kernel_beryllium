@@ -17,7 +17,6 @@
 #ifdef CONFIG_SCHED_WALT
 
 #include <linux/sched/sysctl.h>
-#include <linux/sched/core_ctl.h>
 
 #define WINDOW_STATS_RECENT		0
 #define WINDOW_STATS_MAX		1
@@ -52,15 +51,12 @@ extern __read_mostly unsigned int sched_window_stats_policy;
 extern __read_mostly unsigned int sched_group_upmigrate;
 extern __read_mostly unsigned int sched_group_downmigrate;
 
-extern struct walt_sched_cluster init_cluster;
+extern struct sched_cluster init_cluster;
 
 extern void update_task_ravg(struct task_struct *p, struct rq *rq, int event,
 						u64 wallclock, u64 irqtime);
 
 extern unsigned int nr_eligible_big_tasks(int cpu);
-
-extern bool is_rtgb_active(void);
-extern u64 get_rtgb_active_time(void);
 
 static inline void
 inc_nr_big_task(struct walt_sched_stats *stats, struct task_struct *p)
@@ -91,9 +87,9 @@ walt_adjust_nr_big_tasks(struct rq *rq, int delta, bool inc)
 		return;
 
 	sched_update_nr_prod(cpu_of(rq), 0, true);
-	rq->wrq.walt_stats.nr_big_tasks += inc ? delta : -delta;
+	rq->walt_stats.nr_big_tasks += inc ? delta : -delta;
 
-	BUG_ON(rq->wrq.walt_stats.nr_big_tasks < 0);
+	BUG_ON(rq->walt_stats.nr_big_tasks < 0);
 }
 
 static inline void
@@ -116,7 +112,7 @@ walt_inc_cumulative_runnable_avg(struct rq *rq, struct task_struct *p)
 	if (sched_disable_window_stats)
 		return;
 
-	fixup_cumulative_runnable_avg(&rq->wrq.walt_stats, p->ravg.demand,
+	fixup_cumulative_runnable_avg(&rq->walt_stats, p->ravg.demand,
 				      p->ravg.pred_demand);
 
 	/*
@@ -126,7 +122,7 @@ walt_inc_cumulative_runnable_avg(struct rq *rq, struct task_struct *p)
 	 *     prio/cgroup/class change.
 	 * (2) task is waking for the first time in this window.
 	 */
-	if (p->on_rq || (p->last_sleep_ts < rq->wrq.window_start))
+	if (p->on_rq || (p->last_sleep_ts < rq->window_start))
 		walt_fixup_cum_window_demand(rq, p->ravg.demand);
 }
 
@@ -136,7 +132,7 @@ walt_dec_cumulative_runnable_avg(struct rq *rq, struct task_struct *p)
 	if (sched_disable_window_stats)
 		return;
 
-	fixup_cumulative_runnable_avg(&rq->wrq.walt_stats, -(s64)p->ravg.demand,
+	fixup_cumulative_runnable_avg(&rq->walt_stats, -(s64)p->ravg.demand,
 				      -(s64)p->ravg.pred_demand);
 
 	/*
@@ -172,17 +168,23 @@ static inline u64 sched_irqload(int cpu)
 	struct rq *rq = cpu_rq(cpu);
 	s64 delta;
 
-	delta = rq->wrq.window_start - rq->wrq.last_irq_window;
+	delta = get_jiffies_64() - rq->irqload_ts;
+	/*
+	 * Current context can be preempted by irq and rq->irqload_ts can be
+	 * updated by irq context so that delta can be negative.
+	 * But this is okay and we can safely return as this means there
+	 * was recent irq occurrence.
+	 */
 
 	if (delta < SCHED_HIGH_IRQ_TIMEOUT)
-		return rq->wrq.avg_irqload;
+		return rq->avg_irqload;
 	else
 		return 0;
 }
 
 static inline int sched_cpu_high_irqload(int cpu)
 {
-	return cpu_rq(cpu)->wrq.high_irqload;
+	return sched_irqload(cpu) >= sysctl_sched_cpu_high_irqload;
 }
 
 static inline int exiting_task(struct task_struct *p)
@@ -190,9 +192,9 @@ static inline int exiting_task(struct task_struct *p)
 	return (p->ravg.sum_history[0] == EXITING_TASK_MARKER);
 }
 
-static inline struct walt_sched_cluster *cpu_cluster(int cpu)
+static inline struct sched_cluster *cpu_cluster(int cpu)
 {
-	return cpu_rq(cpu)->wrq.cluster;
+	return cpu_rq(cpu)->cluster;
 }
 
 static inline u64
@@ -228,7 +230,7 @@ static inline u32 cpu_cycles_to_freq(u64 cycles, u64 period)
 
 static inline unsigned int cpu_cur_freq(int cpu)
 {
-	return cpu_rq(cpu)->wrq.cluster->cur_freq;
+	return cpu_rq(cpu)->cluster->cur_freq;
 }
 
 static inline void
@@ -269,7 +271,7 @@ extern void sched_account_irqtime(int cpu, struct task_struct *curr,
 
 static inline void assign_cluster_ids(struct list_head *head)
 {
-	struct walt_sched_cluster *cluster;
+	struct sched_cluster *cluster;
 	int pos = 0;
 
 	list_for_each_entry(cluster, head, list) {
@@ -280,7 +282,7 @@ static inline void assign_cluster_ids(struct list_head *head)
 
 static inline int same_cluster(int src_cpu, int dst_cpu)
 {
-	return cpu_rq(src_cpu)->wrq.cluster == cpu_rq(dst_cpu)->wrq.cluster;
+	return cpu_rq(src_cpu)->cluster == cpu_rq(dst_cpu)->cluster;
 }
 
 void walt_irq_work(struct irq_work *irq_work);
@@ -299,42 +301,7 @@ static inline void walt_update_last_enqueue(struct task_struct *p)
 }
 extern void walt_rotate_work_init(void);
 extern void walt_rotation_checkpoint(int nr_big);
-extern void walt_fill_ta_data(struct core_ctl_notif_data *data);
 extern unsigned int walt_rotation_enabled;
-
-#define DEFAULT_CGROUP_COLOC_ID 1
-
-static inline bool prefer_spread_on_idle(int cpu, bool new_ilb)
-{
-	switch (sysctl_sched_prefer_spread) {
-	case 1:
-		return is_min_capacity_cpu(cpu);
-	case 2:
-		return true;
-	case 3:
-		return (new_ilb && is_min_capacity_cpu(cpu));
-	case 4:
-		return new_ilb;
-	default:
-		return false;
-	}
-}
-
-static inline bool walt_should_kick_upmigrate(struct task_struct *p, int cpu)
-{
-	struct related_thread_group *rtg = p->grp;
-
-	if (rtg && rtg->id == DEFAULT_CGROUP_COLOC_ID &&
-			    rtg->skip_min && p->unfilter)
-		return is_min_capacity_cpu(cpu);
-
-	return false;
-}
-
-static inline unsigned int walt_nr_rtg_high_prio(int cpu)
-{
-	return cpu_rq(cpu)->wrq.walt_stats.nr_rtg_high_prio_tasks;
-}
 
 #else /* CONFIG_SCHED_WALT */
 
@@ -419,26 +386,6 @@ static inline int walt_start_cpu(int prev_cpu)
 }
 
 static inline u64 sched_irqload(int cpu)
-{
-	return 0;
-}
-
-static inline bool prefer_spread_on_idle(int cpu, bool new_ilb)
-{
-	return false;
-}
-
-static inline bool walt_should_kick_upmigrate(struct task_struct *p, int cpu)
-{
-	return false;
-}
-
-static inline unsigned int walt_nr_rtg_high_prio(int cpu)
-{
-	return 0;
-}
-
-static inline u64 get_rtgb_active_time(void)
 {
 	return 0;
 }

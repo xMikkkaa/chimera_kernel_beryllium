@@ -1,9 +1,6 @@
 
 #include <linux/sched.h>
 #include <linux/sched/sysctl.h>
-#ifdef CONFIG_SCHED_BORE
-#include <linux/sched/bore.h>
-#endif
 #include <linux/sched/rt.h>
 #include <linux/sched/smt.h>
 #include <linux/u64_stats_sync.h>
@@ -17,8 +14,7 @@
 #include <linux/irq_work.h>
 #include <linux/tick.h>
 #include <linux/slab.h>
-#include <linux/energy_model.h>
-#include <linux/bitops.h>
+#include <linux/sched_energy.h>
 
 #include "cpupri.h"
 #include "cpudeadline.h"
@@ -34,8 +30,7 @@ struct rq;
 struct cpuidle_state;
 
 extern __read_mostly bool sched_predl;
-extern unsigned int sched_capacity_margin_up[NR_CPUS];
-extern unsigned int sched_capacity_margin_down[NR_CPUS];
+extern unsigned int sched_smp_overlap_capacity;
 
 #ifdef CONFIG_SCHED_WALT
 extern unsigned int sched_ravg_window;
@@ -45,7 +40,6 @@ struct walt_sched_stats {
 	int nr_big_tasks;
 	u64 cumulative_runnable_avg;
 	u64 pred_demands_sum;
-	unsigned int nr_rtg_high_prio_tasks;
 };
 
 struct cpu_cycle {
@@ -69,7 +63,7 @@ struct load_subtractions {
 #define NUM_TRACKED_WINDOWS 2
 #define NUM_LOAD_INDICES 1000
 
-struct walt_sched_cluster {
+struct sched_cluster {
 	raw_spinlock_t load_lock;
 	struct list_head list;
 	struct cpumask cpus;
@@ -95,44 +89,6 @@ struct walt_sched_cluster {
 	bool wake_up_idle;
 	u64 aggr_grp_load;
 	u64 coloc_boost_load;
-};
-
-struct walt_rq {
-	struct walt_sched_cluster *cluster;
-	struct cpumask freq_domain_cpumask;
-	struct walt_sched_stats walt_stats;
-
-	int cstate, wakeup_latency, wakeup_energy;
-	u64 window_start;
-	s64 cum_window_start;
-	unsigned long walt_flags;
-
-	u64 avg_irqload;
-	u64 last_irq_window;
-	u64 prev_irq_time;
-	bool high_irqload;
-	unsigned int static_cpu_pwr_cost;
-	struct task_struct *ed_task;
-	u64 task_exec_scale;
-	struct cpu_cycle cc;
-	u64 old_busy_time, old_busy_time_group;
-	u64 old_estimated_time;
-	u64 curr_runnable_sum;
-	u64 prev_runnable_sum;
-	u64 nt_curr_runnable_sum;
-	u64 nt_prev_runnable_sum;
-	u64 cum_window_demand;
-	struct group_cpu_time grp_time;
-	struct load_subtractions load_subs[NUM_TRACKED_WINDOWS];
-	DECLARE_BITMAP_ARRAY(top_tasks_bitmap,
-			NUM_TRACKED_WINDOWS, NUM_LOAD_INDICES);
-	u8 *top_tasks[NUM_TRACKED_WINDOWS];
-	u8 curr_table;
-	int prev_top;
-	int curr_top;
-	bool notif_pending;
-	u64 last_cc_update;
-	u64 cycles;
 };
 
 extern unsigned int sched_disable_window_stats;
@@ -422,17 +378,6 @@ struct task_group {
 #endif
 
 	struct cfs_bandwidth cfs_bandwidth;
-
-#ifdef CONFIG_UCLAMP_TASK_GROUP
-	/* The two decimal precision [%] value requested from user-space */
-	unsigned int		uclamp_pct[UCLAMP_CNT];
-	/* Clamp values requested for a task group */
-	struct uclamp_se	uclamp_req[UCLAMP_CNT];
-	/* Effective clamp values used for a task group */
-	struct uclamp_se	uclamp[UCLAMP_CNT];
-	/* Latency-sensitive flag used for a task group */
-	unsigned int		latency_sensitive;
-#endif
 };
 
 #ifdef CONFIG_FAIR_GROUP_SCHED
@@ -689,12 +634,6 @@ struct max_cpu_capacity {
 	int cpu;
 };
 
-struct perf_domain {
-	struct em_perf_domain *em_pd;
-	struct perf_domain *next;
-	struct rcu_head rcu;
-};
-
 /*
  * We add the notion of a root-domain which will be used to define per-domain
  * variables. Each exclusive cpuset essentially defines an island domain by
@@ -750,15 +689,6 @@ struct root_domain {
 
 	/* First cpu with maximum and minimum original capacity */
 	int max_cap_orig_cpu, min_cap_orig_cpu;
-
-	/* First cpu with mid capacity */
-	int mid_cap_orig_cpu;
-
-	/*
-	 * NULL-terminated list of performance domains intersecting with the
-	 * CPUs of the rd. Protected by RCU.
-	 */
-	struct perf_domain *pd;
 };
 
 extern struct root_domain def_root_domain;
@@ -769,50 +699,6 @@ extern void sched_put_rd(struct root_domain *rd);
 extern void rto_push_irq_work_func(struct irq_work *work);
 #endif
 #endif /* CONFIG_SMP */
-
-#ifdef CONFIG_UCLAMP_TASK
-/*
- * struct uclamp_bucket - Utilization clamp bucket
- * @value: utilization clamp value for tasks on this clamp bucket
- * @tasks: number of RUNNABLE tasks on this clamp bucket
- *
- * Keep track of how many tasks are RUNNABLE for a given utilization
- * clamp value.
- */
-struct uclamp_bucket {
-	unsigned long value : bits_per(SCHED_CAPACITY_SCALE);
-	unsigned long tasks : BITS_PER_LONG - bits_per(SCHED_CAPACITY_SCALE);
-};
-
-/*
- * struct uclamp_rq - rq's utilization clamp
- * @value: currently active clamp values for a rq
- * @bucket: utilization clamp buckets affecting a rq
- *
- * Keep track of RUNNABLE tasks on a rq to aggregate their clamp values.
- * A clamp value is affecting a rq when there is at least one task RUNNABLE
- * (or actually running) with that value.
- *
- * There are up to UCLAMP_CNT possible different clamp values, currently there
- * are only two: minimum utilization and maximum utilization.
- *
- * All utilization clamping values are MAX aggregated, since:
- * - for util_min: we want to run the CPU at least at the max of the minimum
- *   utilization required by its currently RUNNABLE tasks.
- * - for util_max: we want to allow the CPU to run up to the max of the
- *   maximum utilization allowed by its currently RUNNABLE tasks.
- *
- * Since on each system we expect only a limited number of different
- * utilization clamp values (UCLAMP_BUCKETS), use a simple array to track
- * the metrics required to compute all the per-rq utilization clamp values.
- */
-struct uclamp_rq {
-	unsigned int value;
-	struct uclamp_bucket bucket[UCLAMP_BUCKETS];
-};
-
-DECLARE_STATIC_KEY_FALSE(sched_uclamp_used);
-#endif /* CONFIG_UCLAMP_TASK */
 
 /*
  * This is the main, per-CPU runqueue data structure.
@@ -858,13 +744,6 @@ struct rq {
 	struct load_weight load;
 	unsigned long nr_load_updates;
 	u64 nr_switches;
-
-#ifdef CONFIG_UCLAMP_TASK
-	/* Utilization clamp values based on CPU's RUNNABLE tasks */
-	struct uclamp_rq	uclamp[UCLAMP_CNT] ____cacheline_aligned;
-	unsigned int		uclamp_flags;
-#define UCLAMP_FLAG_IDLE 0x01
-#endif
 
 	struct cfs_rq cfs;
 	struct rt_rq rt;
@@ -925,7 +804,39 @@ struct rq {
 #endif
 
 #ifdef CONFIG_SCHED_WALT
-	struct walt_rq wrq;
+	struct sched_cluster *cluster;
+	struct cpumask freq_domain_cpumask;
+	struct walt_sched_stats walt_stats;
+
+	int cstate, wakeup_latency, wakeup_energy;
+	u64 window_start;
+	s64 cum_window_start;
+	unsigned long walt_flags;
+
+	u64 cur_irqload;
+	u64 avg_irqload;
+	u64 irqload_ts;
+	unsigned int static_cpu_pwr_cost;
+	struct task_struct *ed_task;
+	struct cpu_cycle cc;
+	u64 old_busy_time, old_busy_time_group;
+	u64 old_estimated_time;
+	u64 curr_runnable_sum;
+	u64 prev_runnable_sum;
+	u64 nt_curr_runnable_sum;
+	u64 nt_prev_runnable_sum;
+	u64 cum_window_demand;
+	struct group_cpu_time grp_time;
+	struct load_subtractions load_subs[NUM_TRACKED_WINDOWS];
+	DECLARE_BITMAP_ARRAY(top_tasks_bitmap,
+			NUM_TRACKED_WINDOWS, NUM_LOAD_INDICES);
+	u8 *top_tasks[NUM_TRACKED_WINDOWS];
+	u8 curr_table;
+	int prev_top;
+	int curr_top;
+	bool notif_pending;
+	u64 last_cc_update;
+	u64 cycles;
 #endif
 
 #ifdef CONFIG_IRQ_TIME_ACCOUNTING
@@ -1266,6 +1177,7 @@ struct sched_group {
 
 	unsigned int group_weight;
 	struct sched_group_capacity *sgc;
+	const struct sched_group_energy *sge;
 
 	/*
 	 * The CPUs this group covers.
@@ -1333,10 +1245,6 @@ enum sched_boost_policy {
 #define FULL_THROTTLE_BOOST 1
 #define CONSERVATIVE_BOOST 2
 #define RESTRAINED_BOOST 3
-#define FULL_THROTTLE_BOOST_DISABLE -1
-#define CONSERVATIVE_BOOST_DISABLE -2
-#define RESTRAINED_BOOST_DISABLE -3
-#define MAX_NUM_BOOST_TYPE (RESTRAINED_BOOST + 1)
 
 /*
  * Returns the rq capacity of any rq in a group. This does not play
@@ -1601,10 +1509,6 @@ extern const u32 sched_prio_to_wmult[40];
 
 struct sched_class {
 	const struct sched_class *next;
-
-#ifdef CONFIG_UCLAMP_TASK
-	int uclamp_enabled;
-#endif
 
 	void (*enqueue_task) (struct rq *rq, struct task_struct *p, int flags);
 	void (*dequeue_task) (struct rq *rq, struct task_struct *p, int flags);
@@ -1983,17 +1887,12 @@ extern unsigned int walt_disabled;
 
 static inline unsigned long task_util(struct task_struct *p)
 {
-	unsigned long util = p->se.avg.util_avg;
-
 #ifdef CONFIG_SCHED_WALT
 	if (!walt_disabled && sysctl_sched_use_walt_task_util)
-		util = p->ravg.demand /
+		return p->ravg.demand /
 		       (sched_ravg_window >> SCHED_CAPACITY_SHIFT);
 #endif
-#ifdef CONFIG_SCHED_BORE
-	util = max_t(unsigned long, util, bore_util(p));
-#endif
-	return util;
+	return p->se.avg.util_avg;
 }
 
 /*
@@ -2029,7 +1928,7 @@ static inline unsigned long __cpu_util(int cpu, int delta)
 
 #ifdef CONFIG_SCHED_WALT
 	if (!walt_disabled && sysctl_sched_use_walt_cpu_util) {
-		util = cpu_rq(cpu)->wrq.walt_stats.cumulative_runnable_avg;
+		util = cpu_rq(cpu)->walt_stats.cumulative_runnable_avg;
 		util = div64_u64(util,
 				 sched_ravg_window >> SCHED_CAPACITY_SHIFT);
 	}
@@ -2046,14 +1945,11 @@ static inline unsigned long cpu_util(int cpu)
 	return __cpu_util(cpu, 0);
 }
 
-extern bool is_rtgb_active(void);
-
 struct sched_walt_cpu_load {
 	unsigned long prev_window_util;
 	unsigned long nl;
 	unsigned long pl;
 	u64 ws;
-	bool rtgb_active;
 };
 
 static inline unsigned long cpu_util_cum(int cpu, int delta)
@@ -2063,7 +1959,7 @@ static inline unsigned long cpu_util_cum(int cpu, int delta)
 
 #ifdef CONFIG_SCHED_WALT
 	if (!walt_disabled && sysctl_sched_use_walt_cpu_util) {
-		util = cpu_rq(cpu)->wrq.cum_window_demand;
+		util = cpu_rq(cpu)->cum_window_demand;
 		util = div64_u64(util,
 				 sched_ravg_window >> SCHED_CAPACITY_SHIFT);
 	}
@@ -2112,15 +2008,15 @@ cpu_util_freq_walt(int cpu, struct sched_walt_cpu_load *walt_load)
 			 walt_cpu_util_freq_divisor);
 
 	if (walt_load) {
-		u64 nl = cpu_rq(cpu)->wrq.nt_prev_runnable_sum +
-			rq->wrq.grp_time.nt_prev_runnable_sum;
-		u64 pl = rq->wrq.walt_stats.pred_demands_sum;
+		u64 nl = cpu_rq(cpu)->nt_prev_runnable_sum +
+			rq->grp_time.nt_prev_runnable_sum;
+		u64 pl = rq->walt_stats.pred_demands_sum;
 
 		/* do_pl_notif() needs unboosted signals */
-		rq->wrq.old_busy_time = div64_u64(util_unboosted,
+		rq->old_busy_time = div64_u64(util_unboosted,
 					      sched_ravg_window >>
 					      SCHED_CAPACITY_SHIFT);
-		rq->wrq.old_estimated_time = div64_u64(pl, sched_ravg_window >>
+		rq->old_estimated_time = div64_u64(pl, sched_ravg_window >>
 						       SCHED_CAPACITY_SHIFT);
 
 		nl = div64_u64(nl * (100 + boost),
@@ -2132,7 +2028,6 @@ cpu_util_freq_walt(int cpu, struct sched_walt_cpu_load *walt_load)
 		walt_load->nl = nl;
 		walt_load->pl = pl;
 		walt_load->ws = walt_load_reported_window;
-		walt_load->rtgb_active = is_rtgb_active();
 	}
 
 	return (util >= capacity) ? capacity : util;
@@ -2508,95 +2403,6 @@ static inline void cpufreq_update_util(struct rq *rq, unsigned int flags) {}
 static inline void cpufreq_update_this_cpu(struct rq *rq, unsigned int flags) {}
 #endif /* CONFIG_CPU_FREQ */
 
-#ifdef CONFIG_UCLAMP_TASK
-unsigned long uclamp_eff_value(struct task_struct *p, enum uclamp_id clamp_id);
-
-/**
- * uclamp_rq_util_with - clamp @util with @rq and @p effective uclamp values.
- * @rq:		The rq to clamp against. Must not be NULL.
- * @util:	The util value to clamp.
- * @p:		The task to clamp against. Can be NULL if you want to clamp
- *		against @rq only.
- *
- * Clamps the passed @util to the max(@rq, @p) effective uclamp values.
- *
- * If sched_uclamp_used static key is disabled, then just return the util
- * without any clamping since uclamp aggregation at the rq level in the fast
- * path is disabled, rendering this operation a NOP.
- *
- * Use uclamp_eff_value() if you don't care about uclamp values at rq level. It
- * will return the correct effective uclamp value of the task even if the
- * static key is disabled.
- */
-static __always_inline
-unsigned long uclamp_util_with(struct rq *rq, unsigned long util,
-			       struct task_struct *p)
-{
-	unsigned long min_util = 0;
-	unsigned long max_util = 0;
-
-#ifdef CONFIG_SCHED_BORE
-	if (p)
-		util = max_t(unsigned long, util, bore_util(p));
-#endif
-	if (!static_branch_likely(&sched_uclamp_used))
-		return util;
-
-	if (p) {
-		min_util = uclamp_eff_value(p, UCLAMP_MIN);
-		max_util = uclamp_eff_value(p, UCLAMP_MAX);
-
-		/*
-		 * Ignore last runnable task's max clamp, as this task will
-		 * reset it. Similarly, no need to read the rq's min clamp.
-		 */
-		if (rq->uclamp_flags & UCLAMP_FLAG_IDLE)
-			goto out;
-	}
-
-	min_util = max_t(unsigned long, min_util, READ_ONCE(rq->uclamp[UCLAMP_MIN].value));
-	max_util = max_t(unsigned long, max_util, READ_ONCE(rq->uclamp[UCLAMP_MAX].value));
-out:
-	/*
-	 * Since CPU's {min,max}_util clamps are MAX aggregated considering
-	 * RUNNABLE tasks with _different_ clamps, we can end up with an
-	 * inversion. Fix it now when the clamps are applied.
-	 */
-	if (unlikely(min_util >= max_util))
-		return min_util;
-
-	return clamp(util, min_util, max_util);
-}
-
-/*
- * When uclamp is compiled in, the aggregation at rq level is 'turned off'
- * by default in the fast path and only gets turned on once userspace performs
- * an operation that requires it.
- *
- * Returns true if userspace opted-in to use uclamp and aggregation at rq level
- * hence is active.
- */
-static inline bool uclamp_is_used(void)
-{
-	return static_branch_likely(&sched_uclamp_used);
-}
-#else /* CONFIG_UCLAMP_TASK */
-static inline unsigned long uclamp_util_with(struct rq *rq, unsigned long util,
-					     struct task_struct *p)
-{
-	return util;
-}
-
-static inline bool uclamp_is_used(void)
-{
-	return false;
-}
-#endif /* CONFIG_UCLAMP_TASK */
-
-unsigned int uclamp_task(struct task_struct *p);
-bool uclamp_latency_sensitive(struct task_struct *p);
-bool uclamp_boosted(struct task_struct *p);
-
 #ifdef arch_scale_freq_capacity
 #ifndef arch_scale_freq_invariant
 #define arch_scale_freq_invariant()	(true)
@@ -2607,14 +2413,7 @@ bool uclamp_boosted(struct task_struct *p);
 
 #ifdef CONFIG_SCHED_WALT
 
-#define WALT_MANY_WAKEUP_DEFAULT 1000
-
-static inline bool walt_want_remote_wakeup(void)
-{
-	return sysctl_sched_many_wakeup_threshold < WALT_MANY_WAKEUP_DEFAULT;
-}
-
-static inline int cluster_first_cpu(struct walt_sched_cluster *cluster)
+static inline int cluster_first_cpu(struct sched_cluster *cluster)
 {
 	return cpumask_first(&cluster->cpus);
 }
@@ -2624,16 +2423,13 @@ struct related_thread_group {
 	raw_spinlock_t lock;
 	struct list_head tasks;
 	struct list_head list;
-	struct walt_sched_cluster *preferred_cluster;
-	bool skip_min;
+	struct sched_cluster *preferred_cluster;
 	struct rcu_head rcu;
 	u64 last_update;
-	u64 downmigrate_ts;
-	u64 start_ts;
 };
 
 extern struct list_head cluster_head;
-extern struct walt_sched_cluster *sched_cluster[NR_CPUS];
+extern struct sched_cluster *sched_cluster[NR_CPUS];
 
 #define for_each_sched_cluster(cluster) \
 	list_for_each_entry_rcu(cluster, &cluster_head, list)
@@ -2666,7 +2462,7 @@ extern unsigned int max_power_cost;
 extern unsigned int up_down_migrate_scale_factor;
 extern unsigned int sysctl_sched_restrict_cluster_spill;
 extern unsigned int sched_pred_alert_load;
-extern struct walt_sched_cluster init_cluster;
+extern struct sched_cluster init_cluster;
 extern unsigned int  __read_mostly sched_short_sleep_task_threshold;
 extern unsigned int  __read_mostly sched_long_cpu_selection_threshold;
 extern unsigned int  __read_mostly sched_big_waker_task_load;
@@ -2686,30 +2482,30 @@ extern unsigned int update_freq_aggregate_threshold(unsigned int threshold);
 
 static inline int cpu_capacity(int cpu)
 {
-	return cpu_rq(cpu)->wrq.cluster->capacity;
+	return cpu_rq(cpu)->cluster->capacity;
 }
 
 static inline int cpu_max_possible_capacity(int cpu)
 {
-	return cpu_rq(cpu)->wrq.cluster->max_possible_capacity;
+	return cpu_rq(cpu)->cluster->max_possible_capacity;
 }
 
 static inline int cpu_load_scale_factor(int cpu)
 {
-	return cpu_rq(cpu)->wrq.cluster->load_scale_factor;
+	return cpu_rq(cpu)->cluster->load_scale_factor;
 }
 
 static inline int cpu_efficiency(int cpu)
 {
-	return cpu_rq(cpu)->wrq.cluster->efficiency;
+	return cpu_rq(cpu)->cluster->efficiency;
 }
 
 static inline unsigned int cpu_min_freq(int cpu)
 {
-	return cpu_rq(cpu)->wrq.cluster->min_freq;
+	return cpu_rq(cpu)->cluster->min_freq;
 }
 
-static inline unsigned int cluster_max_freq(struct walt_sched_cluster *cluster)
+static inline unsigned int cluster_max_freq(struct sched_cluster *cluster)
 {
 	/*
 	 * Governor and thermal driver don't know the other party's mitigation
@@ -2721,12 +2517,12 @@ static inline unsigned int cluster_max_freq(struct walt_sched_cluster *cluster)
 
 static inline unsigned int cpu_max_freq(int cpu)
 {
-	return cluster_max_freq(cpu_rq(cpu)->wrq.cluster);
+	return cluster_max_freq(cpu_rq(cpu)->cluster);
 }
 
 static inline unsigned int cpu_max_possible_freq(int cpu)
 {
-	return cpu_rq(cpu)->wrq.cluster->max_possible_freq;
+	return cpu_rq(cpu)->cluster->max_possible_freq;
 }
 
 /* Keep track of max/min capacity possible across CPUs "currently" */
@@ -2753,7 +2549,7 @@ static inline void __update_min_max_capacity(void)
  * that "most" efficient cpu gets a load_scale_factor of 1
  */
 static inline unsigned long
-load_scale_cpu_efficiency(struct walt_sched_cluster *cluster)
+load_scale_cpu_efficiency(struct sched_cluster *cluster)
 {
 	return DIV_ROUND_UP(1024 * max_possible_efficiency,
 			    cluster->efficiency);
@@ -2764,13 +2560,13 @@ load_scale_cpu_efficiency(struct walt_sched_cluster *cluster)
  * (max_possible_freq), so that one with best max_freq gets a load_scale_factor
  * of 1.
  */
-static inline unsigned long load_scale_cpu_freq(struct walt_sched_cluster *cluster)
+static inline unsigned long load_scale_cpu_freq(struct sched_cluster *cluster)
 {
 	return DIV_ROUND_UP(1024 * max_possible_freq,
 			   cluster_max_freq(cluster));
 }
 
-static inline int compute_load_scale_factor(struct walt_sched_cluster *cluster)
+static inline int compute_load_scale_factor(struct sched_cluster *cluster)
 {
 	int load_scale = 1024;
 
@@ -2791,12 +2587,12 @@ static inline int compute_load_scale_factor(struct walt_sched_cluster *cluster)
 
 static inline int cpu_max_power_cost(int cpu)
 {
-	return cpu_rq(cpu)->wrq.cluster->max_power_cost;
+	return cpu_rq(cpu)->cluster->max_power_cost;
 }
 
 static inline int cpu_min_power_cost(int cpu)
 {
-	return cpu_rq(cpu)->wrq.cluster->min_power_cost;
+	return cpu_rq(cpu)->cluster->min_power_cost;
 }
 
 static inline bool hmp_capable(void)
@@ -2836,7 +2632,7 @@ static inline u64 scale_load_to_cpu(u64 task_load, int cpu)
  * least efficient cpu gets capacity of 1024
  */
 static unsigned long
-capacity_scale_cpu_efficiency(struct walt_sched_cluster *cluster)
+capacity_scale_cpu_efficiency(struct sched_cluster *cluster)
 {
 	return (1024 * cluster->efficiency) / min_possible_efficiency;
 }
@@ -2845,12 +2641,12 @@ capacity_scale_cpu_efficiency(struct walt_sched_cluster *cluster)
  * Return 'capacity' of a cpu in reference to cpu with lowest max_freq
  * (min_max_freq), such that one with lowest max_freq gets capacity of 1024.
  */
-static unsigned long capacity_scale_cpu_freq(struct walt_sched_cluster *cluster)
+static unsigned long capacity_scale_cpu_freq(struct sched_cluster *cluster)
 {
 	return (1024 * cluster_max_freq(cluster)) / min_max_freq;
 }
 
-static inline int compute_capacity(struct walt_sched_cluster *cluster)
+static inline int compute_capacity(struct sched_cluster *cluster)
 {
 	int capacity = 1024;
 
@@ -2890,12 +2686,6 @@ struct related_thread_group *task_related_thread_group(struct task_struct *p)
 	return rcu_dereference(p->grp);
 }
 
-static inline bool task_rtg_high_prio(struct task_struct *p)
-{
-	return task_in_related_thread_group(p) &&
-		(p->prio <= sysctl_walt_rtg_cfs_boost_prio);
-}
-
 #define PRED_DEMAND_DELTA ((s64)new_pred_demand - p->ravg.pred_demand)
 
 /* Is frequency of two cpus synchronized with each other? */
@@ -2906,17 +2696,16 @@ static inline int same_freq_domain(int src_cpu, int dst_cpu)
 	if (src_cpu == dst_cpu)
 		return 1;
 
-	return cpumask_test_cpu(dst_cpu, &rq->wrq.freq_domain_cpumask);
+	return cpumask_test_cpu(dst_cpu, &rq->freq_domain_cpumask);
 }
 
 #define	BOOST_KICK	0
 #define	CPU_RESERVED	1
 
 extern int sched_boost(void);
-extern unsigned int sched_boost_type;
-extern int preferred_cluster(struct walt_sched_cluster *cluster,
+extern int preferred_cluster(struct sched_cluster *cluster,
 						struct task_struct *p);
-extern struct walt_sched_cluster *rq_cluster(struct rq *rq);
+extern struct sched_cluster *rq_cluster(struct rq *rq);
 extern void reset_task_stats(struct task_struct *p);
 extern void clear_top_tasks_bitmap(unsigned long *bitmap);
 
@@ -2952,35 +2741,35 @@ static inline int is_reserved(int cpu)
 {
 	struct rq *rq = cpu_rq(cpu);
 
-	return test_bit(CPU_RESERVED, &rq->wrq.walt_flags);
+	return test_bit(CPU_RESERVED, &rq->walt_flags);
 }
 
 static inline int mark_reserved(int cpu)
 {
 	struct rq *rq = cpu_rq(cpu);
 
-	return test_and_set_bit(CPU_RESERVED, &rq->wrq.walt_flags);
+	return test_and_set_bit(CPU_RESERVED, &rq->walt_flags);
 }
 
 static inline void clear_reserved(int cpu)
 {
 	struct rq *rq = cpu_rq(cpu);
 
-	clear_bit(CPU_RESERVED, &rq->wrq.walt_flags);
+	clear_bit(CPU_RESERVED, &rq->walt_flags);
 }
 
 static inline bool
 task_in_cum_window_demand(struct rq *rq, struct task_struct *p)
 {
 	return cpu_of(rq) == task_cpu(p) && (p->on_rq || p->last_sleep_ts >=
-							 rq->wrq.window_start);
+							 rq->window_start);
 }
 
 static inline void walt_fixup_cum_window_demand(struct rq *rq, s64 delta)
 {
-	rq->wrq.cum_window_demand += delta;
-	if (unlikely((s64)rq->wrq.cum_window_demand < 0))
-		rq->wrq.cum_window_demand = 0;
+	rq->cum_window_demand += delta;
+	if (unlikely((s64)rq->cum_window_demand < 0))
+		rq->cum_window_demand = 0;
 }
 
 extern void update_cpu_cluster_capacity(const cpumask_t *cpus);
@@ -2996,11 +2785,20 @@ extern void sched_boost_parse_dt(void);
 extern void clear_ed_task(struct task_struct *p, struct rq *rq);
 extern bool early_detection_notify(struct rq *rq, u64 wallclock);
 
-static inline unsigned int power_cost(int cpu, u64 demand)
+static inline unsigned int power_cost(int cpu, bool max)
 {
-	return cpu_max_possible_capacity(cpu);
+	struct sched_group_energy *sge = sge_array[cpu][SD_LEVEL1];
+
+	if (!sge || !sge->nr_cap_states)
+		return cpu_max_possible_capacity(cpu);
+
+	if (max)
+		return sge->cap_states[sge->nr_cap_states - 1].power;
+	else
+		return sge->cap_states[0].power;
 }
 
+extern void walt_sched_energy_populated_callback(void);
 extern void walt_update_min_max_capacity(void);
 
 static inline enum sched_boost_policy task_boost_policy(struct task_struct *p)
@@ -3015,29 +2813,16 @@ static inline enum sched_boost_policy task_boost_policy(struct task_struct *p)
 		 */
 		if (sysctl_sched_boost == CONSERVATIVE_BOOST &&
 				task_util(p) <=
-				sysctl_sched_min_task_util_for_boost)
+				sysctl_sched_min_task_util_for_boost_colocation)
 			boost_on_big = SCHED_BOOST_NONE;
 	}
 
 	return boost_on_big;
 }
 
-static inline bool task_placement_boost_enabled(struct task_struct *p)
-{
-	if (task_sched_boost(p))
-		return sched_boost_policy() != SCHED_BOOST_NONE;
-
-	return false;
-}
-
-static inline bool is_full_throttle_boost(void)
-{
-	return sched_boost() == FULL_THROTTLE_BOOST;
-}
-
 extern void walt_map_freq_to_load(void);
 
-static inline bool is_min_capacity_cluster(struct walt_sched_cluster *cluster)
+static inline bool is_min_capacity_cluster(struct sched_cluster *cluster)
 {
 	return is_min_capacity_cpu(cluster_first_cpu(cluster));
 }
@@ -3046,7 +2831,7 @@ static inline bool is_min_capacity_cluster(struct walt_sched_cluster *cluster)
 
 struct walt_sched_stats;
 struct related_thread_group;
-struct walt_sched_cluster;
+struct sched_cluster;
 
 static inline bool task_sched_boost(struct task_struct *p)
 {
@@ -3055,18 +2840,6 @@ static inline bool task_sched_boost(struct task_struct *p)
 static inline enum sched_boost_policy task_boost_policy(struct task_struct *p)
 {
 	return SCHED_BOOST_NONE;
-}
-static inline bool task_placement_boost_enabled(struct task_struct *p)
-{
-	return false;
-}
-static inline bool is_full_throttle_boost(void)
-{
-	return false;
-}
-static inline bool task_rtg_high_prio(struct task_struct *p)
-{
-	return false;
 }
 static inline void check_for_migration(struct rq *rq, struct task_struct *p) { }
 
@@ -3080,12 +2853,12 @@ static inline bool is_max_capacity_cpu(int cpu) { return true; }
 static inline bool is_min_capacity_cpu(int cpu) { return true; }
 
 static inline int
-preferred_cluster(struct walt_sched_cluster *cluster, struct task_struct *p)
+preferred_cluster(struct sched_cluster *cluster, struct task_struct *p)
 {
 	return 1;
 }
 
-static inline struct walt_sched_cluster *rq_cluster(struct rq *rq)
+static inline struct sched_cluster *rq_cluster(struct rq *rq)
 {
 	return NULL;
 }
@@ -3183,15 +2956,21 @@ static inline bool early_detection_notify(struct rq *rq, u64 wallclock)
 	return 0;
 }
 
-static inline unsigned int power_cost(int cpu, u64 demand)
+static inline unsigned int power_cost(int cpu, bool max)
 {
 	return SCHED_CAPACITY_SCALE;
 }
 
+static inline void walt_sched_energy_populated_callback(void) { }
 static inline void walt_update_min_max_capacity(void) { }
 
 static inline void walt_map_freq_to_load(void) { }
 #endif	/* CONFIG_SCHED_WALT */
+
+static inline bool energy_aware(void)
+{
+	return sched_feat(ENERGY_AWARE);
+}
 
 #ifdef CONFIG_SCHED_CORE_ROTATE
 struct find_first_cpu_bit_env {
@@ -3217,14 +2996,4 @@ static inline void sched_irq_work_queue(struct irq_work *work)
 	else
 		irq_work_queue_on(work, cpumask_any(cpu_online_mask));
 }
-#endif
-
-#ifdef CONFIG_SMP
-#ifdef CONFIG_ENERGY_MODEL
-#define perf_domain_span(pd) (to_cpumask(((pd)->em_pd->cpus)))
-#else
-#define perf_domain_span(pd) NULL
-#endif
-
-extern struct static_key_false sched_energy_present;
 #endif

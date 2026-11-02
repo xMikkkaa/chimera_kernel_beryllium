@@ -5,7 +5,6 @@
 #define _TRACE_SCHED_H
 
 #include <linux/sched.h>
-#include <linux/sched/core_ctl.h>
 #include <linux/tracepoint.h>
 #include <linux/binfmts.h>
 
@@ -131,28 +130,28 @@ static inline s64 __rq_update_sum(struct rq *rq, bool curr, bool new)
 {
 	if (curr)
 		if (new)
-			return rq->wrq.nt_curr_runnable_sum;
+			return rq->nt_curr_runnable_sum;
 		else
-			return rq->wrq.curr_runnable_sum;
+			return rq->curr_runnable_sum;
 	else
 		if (new)
-			return rq->wrq.nt_prev_runnable_sum;
+			return rq->nt_prev_runnable_sum;
 		else
-			return rq->wrq.prev_runnable_sum;
+			return rq->prev_runnable_sum;
 }
 
 static inline s64 __grp_update_sum(struct rq *rq, bool curr, bool new)
 {
 	if (curr)
 		if (new)
-			return rq->wrq.grp_time.nt_curr_runnable_sum;
+			return rq->grp_time.nt_curr_runnable_sum;
 		else
-			return rq->wrq.grp_time.curr_runnable_sum;
+			return rq->grp_time.curr_runnable_sum;
 	else
 		if (new)
-			return rq->wrq.grp_time.nt_prev_runnable_sum;
+			return rq->grp_time.nt_prev_runnable_sum;
 		else
-			return rq->wrq.grp_time.prev_runnable_sum;
+			return rq->grp_time.prev_runnable_sum;
 }
 
 static inline s64
@@ -246,7 +245,7 @@ TRACE_EVENT(sched_update_history,
 		__entry->pred_demand     = p->ravg.pred_demand;
 		memcpy(__entry->hist, p->ravg.sum_history,
 					RAVG_HIST_SIZE_MAX * sizeof(u32));
-		__entry->nr_big_tasks   = rq->wrq.walt_stats.nr_big_tasks;
+		__entry->nr_big_tasks   = rq->walt_stats.nr_big_tasks;
 		__entry->cpu            = rq->cpu;
 	),
 
@@ -341,8 +340,8 @@ TRACE_EVENT(sched_update_task_ravg,
 
 	TP_fast_assign(
 		__entry->wallclock      = wallclock;
-		__entry->win_start      = rq->wrq.window_start;
-		__entry->delta          = (wallclock - rq->wrq.window_start);
+		__entry->win_start      = rq->window_start;
+		__entry->delta          = (wallclock - rq->window_start);
 		__entry->evt            = evt;
 		__entry->cpu            = rq->cpu;
 		__entry->cur_pid        = rq->curr->pid;
@@ -356,8 +355,8 @@ TRACE_EVENT(sched_update_task_ravg,
 		__entry->sum            = p->ravg.sum;
 		__entry->irqtime        = irqtime;
 		__entry->pred_demand     = p->ravg.pred_demand;
-		__entry->rq_cs          = rq->wrq.curr_runnable_sum;
-		__entry->rq_ps          = rq->wrq.prev_runnable_sum;
+		__entry->rq_cs          = rq->curr_runnable_sum;
+		__entry->rq_ps          = rq->prev_runnable_sum;
 		__entry->grp_cs = cpu_time ? cpu_time->curr_runnable_sum : 0;
 		__entry->grp_ps = cpu_time ? cpu_time->prev_runnable_sum : 0;
 		__entry->grp_nt_cs = cpu_time ? cpu_time->nt_curr_runnable_sum : 0;
@@ -366,11 +365,11 @@ TRACE_EVENT(sched_update_task_ravg,
 		__entry->prev_window	= p->ravg.prev_window;
 		__window_data(__get_dynamic_array(curr_sum), p->ravg.curr_window_cpu);
 		__window_data(__get_dynamic_array(prev_sum), p->ravg.prev_window_cpu);
-		__entry->nt_cs		= rq->wrq.nt_curr_runnable_sum;
-		__entry->nt_ps		= rq->wrq.nt_prev_runnable_sum;
+		__entry->nt_cs		= rq->nt_curr_runnable_sum;
+		__entry->nt_ps		= rq->nt_prev_runnable_sum;
 		__entry->active_windows	= p->ravg.active_windows;
-		__entry->curr_top	= rq->wrq.curr_top;
-		__entry->prev_top	= rq->wrq.prev_top;
+		__entry->curr_top	= rq->curr_top;
+		__entry->prev_top	= rq->prev_top;
 	),
 
 	TP_printk("wc %llu ws %llu delta %llu event %s cpu %d cur_freq %u cur_pid %d task %d (%s) ms %llu delta %llu demand %u coloc_demand: %u sum %u irqtime %llu pred_demand %u rq_cs %llu rq_ps %llu cur_window %u (%s) prev_window %u (%s) nt_cs %llu nt_ps %llu active_wins %u grp_cs %lld grp_ps %lld, grp_nt_cs %llu, grp_nt_ps: %llu curr_top %u prev_top %u",
@@ -419,8 +418,8 @@ TRACE_EVENT(sched_update_task_ravg_mini,
 
 	TP_fast_assign(
 		__entry->wallclock      = wallclock;
-		__entry->win_start      = rq->wrq.window_start;
-		__entry->delta          = (wallclock - rq->wrq.window_start);
+		__entry->win_start      = rq->window_start;
+		__entry->delta          = (wallclock - rq->window_start);
 		__entry->evt            = evt;
 		__entry->cpu            = rq->cpu;
 		memcpy(__entry->comm, p->comm, TASK_COMM_LEN);
@@ -428,8 +427,8 @@ TRACE_EVENT(sched_update_task_ravg_mini,
 		__entry->mark_start     = p->ravg.mark_start;
 		__entry->delta_m        = (wallclock - p->ravg.mark_start);
 		__entry->demand         = p->ravg.demand;
-		__entry->rq_cs          = rq->wrq.curr_runnable_sum;
-		__entry->rq_ps          = rq->wrq.prev_runnable_sum;
+		__entry->rq_cs          = rq->curr_runnable_sum;
+		__entry->rq_ps          = rq->prev_runnable_sum;
 		__entry->grp_cs = cpu_time ? cpu_time->curr_runnable_sum : 0;
 		__entry->grp_ps = cpu_time ? cpu_time->prev_runnable_sum : 0;
 		__entry->curr_window	= p->ravg.curr_window;
@@ -571,15 +570,15 @@ DECLARE_EVENT_CLASS(sched_cpu_load,
 		__entry->cpu			= rq->cpu;
 		__entry->idle			= idle;
 		__entry->nr_running		= rq->nr_running;
-		__entry->nr_big_tasks		= rq->wrq.walt_stats.nr_big_tasks;
+		__entry->nr_big_tasks		= rq->walt_stats.nr_big_tasks;
 		__entry->load_scale_factor	= cpu_load_scale_factor(rq->cpu);
 		__entry->capacity		= cpu_capacity(rq->cpu);
-		__entry->cumulative_runnable_avg = rq->wrq.walt_stats.cumulative_runnable_avg;
+		__entry->cumulative_runnable_avg = rq->walt_stats.cumulative_runnable_avg;
 		__entry->irqload		= irqload;
 		__entry->max_freq		= cpu_max_freq(rq->cpu);
 		__entry->power_cost		= power_cost;
-		__entry->cstate			= rq->wrq.cstate;
-		__entry->dstate			= rq->wrq.cluster->dstate;
+		__entry->cstate			= rq->cstate;
+		__entry->dstate			= rq->cluster->dstate;
 	),
 
 	TP_printk("cpu %u idle %d nr_run %u nr_big %u lsf %u capacity %u cr_avg %llu irqload %llu fmax %u power_cost %u cstate %d dstate %d",
@@ -628,15 +627,15 @@ TRACE_EVENT(sched_load_to_gov,
 	TP_fast_assign(
 		__entry->cpu		= cpu_of(rq);
 		__entry->policy		= policy;
-		__entry->ed_task_pid	= rq->wrq.ed_task ? rq->wrq.ed_task->pid : -1;
+		__entry->ed_task_pid	= rq->ed_task ? rq->ed_task->pid : -1;
 		__entry->aggr_grp_load	= aggr_grp_load;
 		__entry->freq_aggr_thresh = freq_aggr_thresh;
 		__entry->tt_load	= tt_load;
-		__entry->rq_ps		= rq->wrq.prev_runnable_sum;
-		__entry->grp_rq_ps	= rq->wrq.grp_time.prev_runnable_sum;
-		__entry->nt_ps		= rq->wrq.nt_prev_runnable_sum;
-		__entry->grp_nt_ps	= rq->wrq.grp_time.nt_prev_runnable_sum;
-		__entry->pl		= rq->wrq.walt_stats.pred_demands_sum;
+		__entry->rq_ps		= rq->prev_runnable_sum;
+		__entry->grp_rq_ps	= rq->grp_time.prev_runnable_sum;
+		__entry->nt_ps		= rq->nt_prev_runnable_sum;
+		__entry->grp_nt_ps	= rq->grp_time.nt_prev_runnable_sum;
+		__entry->pl		= rq->walt_stats.pred_demands_sum;
 		__entry->load		= load;
 		__entry->big_task_rotation = big_task_rotation;
 		__entry->sysctl_sched_little_cluster_coloc_fmin_khz =
@@ -696,6 +695,41 @@ TRACE_EVENT(sched_cpu_util,
 
 	TP_printk("cpu=%d nr_running=%d cpu_util=%ld cpu_util_cum=%ld capacity_curr=%u capacity=%u capacity_orig=%u idle_state=%d irqload=%llu online=%u isolated=%u reserved=%u high_irq_load=%u",
 		__entry->cpu, __entry->nr_running, __entry->cpu_util, __entry->cpu_util_cum, __entry->capacity_curr, __entry->capacity, __entry->capacity_orig, __entry->idle_state, __entry->irqload, __entry->online, __entry->isolated, __entry->reserved, __entry->high_irq_load)
+);
+
+TRACE_EVENT(sched_energy_diff,
+
+	TP_PROTO(struct task_struct *p, int prev_cpu, unsigned int prev_energy,
+		 int next_cpu, unsigned int next_energy,
+		 int backup_cpu, unsigned int backup_energy),
+
+	TP_ARGS(p, prev_cpu, prev_energy, next_cpu, next_energy,
+		backup_cpu, backup_energy),
+
+	TP_STRUCT__entry(
+		__field(int, pid		)
+		__field(int, prev_cpu		)
+		__field(int, prev_energy	)
+		__field(int, next_cpu		)
+		__field(int, next_energy	)
+		__field(int, backup_cpu		)
+		__field(int, backup_energy	)
+	),
+
+	TP_fast_assign(
+		__entry->pid			= p->pid;
+		__entry->prev_cpu		= prev_cpu;
+		__entry->prev_energy		= prev_energy;
+		__entry->next_cpu		= next_cpu;
+		__entry->next_energy		= next_energy;
+		__entry->backup_cpu		= backup_cpu;
+		__entry->backup_energy		= backup_energy;
+	),
+
+	TP_printk("pid=%d prev_cpu=%d prev_energy=%u next_cpu=%d next_energy=%u backup_cpu=%d backup_energy=%u",
+		__entry->pid, __entry->prev_cpu, __entry->prev_energy,
+		__entry->next_cpu, __entry->next_energy,
+		__entry->backup_cpu, __entry->backup_energy)
 );
 
 TRACE_EVENT(sched_task_util,
@@ -1378,23 +1412,6 @@ TRACE_EVENT(sched_contrib_scale_f,
 		  __entry->cpu_scale_factor)
 );
 
-TRACE_EVENT(walt_window_rollover,
-
-	TP_PROTO(u64 window_start),
-
-	TP_ARGS(window_start),
-
-	TP_STRUCT__entry(
-		__field(u64, window_start)
-	),
-
-	TP_fast_assign(
-		__entry->window_start = window_start;
-	),
-
-	TP_printk("window_start=%llu", __entry->window_start)
-);
-
 #ifdef CONFIG_SMP
 
 #ifdef CONFIG_SCHED_WALT
@@ -1483,7 +1500,7 @@ TRACE_EVENT(sched_load_avg_cpu,
 		__entry->util_avg_pelt	= cfs_rq->avg.util_avg;
 		__entry->util_avg_walt	= 0;
 #ifdef CONFIG_SCHED_WALT
-		__entry->util_avg_walt = div64_ul(cpu_rq(cpu)->wrq.prev_runnable_sum,
+		__entry->util_avg_walt = div64_ul(cpu_rq(cpu)->prev_runnable_sum,
 					 sched_ravg_window >> SCHED_CAPACITY_SHIFT);
 		if (!walt_disabled && sysctl_sched_use_walt_cpu_util)
 			__entry->util_avg		= __entry->util_avg_walt;
@@ -1681,6 +1698,42 @@ TRACE_EVENT(sched_find_best_target,
 		__entry->backup_cpu)
 );
 
+TRACE_EVENT(sched_group_energy,
+
+	TP_PROTO(int cpu, long group_util, u64 total_nrg,
+		 int busy_nrg, int idle_nrg, int grp_idle_idx,
+		 int new_capacity),
+
+	TP_ARGS(cpu, group_util, total_nrg,
+		busy_nrg, idle_nrg, grp_idle_idx,
+		new_capacity),
+
+	TP_STRUCT__entry(
+		__field(int, cpu)
+		__field(long, group_util)
+		__field(u64, total_nrg)
+		__field(int, busy_nrg)
+		__field(int, idle_nrg)
+		__field(int, grp_idle_idx)
+		__field(int, new_capacity)
+	),
+
+	TP_fast_assign(
+		__entry->cpu = cpu;
+		__entry->group_util = group_util;
+		__entry->total_nrg = total_nrg;
+		__entry->busy_nrg = busy_nrg;
+		__entry->idle_nrg = idle_nrg;
+		__entry->grp_idle_idx = grp_idle_idx;
+		__entry->new_capacity = new_capacity;
+	),
+
+	TP_printk("cpu=%d group_util=%ld total_nrg=%llu busy_nrg=%d idle_nrg=%d grp_idle_idx=%d new_capacity=%d",
+		  __entry->cpu, __entry->group_util,
+		  __entry->total_nrg, __entry->busy_nrg, __entry->idle_nrg,
+		  __entry->grp_idle_idx, __entry->new_capacity)
+);
+
 /*
  * Tracepoint for schedtune_tasks_update
  */
@@ -1729,29 +1782,62 @@ TRACE_EVENT(sched_overutilized,
 
 TRACE_EVENT(sched_get_nr_running_avg,
 
-	TP_PROTO(int cpu, int nr, int nr_misfit, int nr_max, int nr_scaled),
+	TP_PROTO(int avg, int big_avg, int iowait_avg,
+		 unsigned int max_nr, unsigned int big_max_nr),
 
-	TP_ARGS(cpu, nr, nr_misfit, nr_max, nr_scaled),
+	TP_ARGS(avg, big_avg, iowait_avg, max_nr, big_max_nr),
 
 	TP_STRUCT__entry(
-		__field(int, cpu)
-		__field(int, nr)
-		__field(int, nr_misfit)
-		__field(int, nr_max)
-		__field(int, nr_scaled)
+		__field( int,	avg			)
+		__field( int,	big_avg			)
+		__field( int,	iowait_avg		)
+		__field( unsigned int,	max_nr		)
+		__field( unsigned int,	big_max_nr	)
+		__array(	char,	comm,   TASK_COMM_LEN	)
+		__field(	pid_t,	pid			)
+		__field(	pid_t,	cur_pid			)
+		__field(	u64,	wallclock		)
+		__field(	u64,	mark_start		)
+		__field(	u64,	delta_m			)
+		__field(	u64,	win_start		)
+		__field(	u64,	delta			)
+		__field(	u64,	irqtime			)
+		__field(        int,    evt			)
+		__field(unsigned int,	demand			)
+		__field(unsigned int,	sum			)
+		__field(	 int,	cpu			)
+		__field(	u64,	cs			)
+		__field(	u64,	ps			)
+		__field(	u64,	util			)
+		__field(	u32,	curr_window		)
+		__field(	u32,	prev_window		)
+		__field(	u64,	nt_cs			)
+		__field(	u64,	nt_ps			)
+		__field(	u32,	active_windows		)
 	),
 
 	TP_fast_assign(
-		__entry->cpu = cpu;
-		__entry->nr = nr;
-		__entry->nr_misfit = nr_misfit;
-		__entry->nr_max = nr_max;
-		__entry->nr_scaled = nr_scaled;
+		__entry->avg		= avg;
+		__entry->big_avg	= big_avg;
+		__entry->iowait_avg	= iowait_avg;
+		__entry->max_nr		= max_nr;
+		__entry->big_max_nr	= big_max_nr;
 	),
 
-	TP_printk("cpu=%d nr=%d nr_misfit=%d nr_max=%d nr_scaled=%d",
-		__entry->cpu, __entry->nr, __entry->nr_misfit, __entry->nr_max,
-		__entry->nr_scaled)
+	TP_printk("avg=%d big_avg=%d iowait_avg=%d max_nr=%u big_max_nr=%u"
+		" wc %llu ws %llu delta %llu event %d cpu %d cur_pid %d task %d (%s) ms %llu delta %llu demand %u sum %u irqtime %llu"
+		" cs %llu ps %llu util %llu cur_window %u prev_window %u active_wins %u",
+		__entry->avg, __entry->big_avg, __entry->iowait_avg,
+		__entry->max_nr, __entry->big_max_nr,
+		__entry->wallclock, __entry->win_start, __entry->delta,
+		__entry->evt, __entry->cpu, __entry->cur_pid,
+		__entry->pid, __entry->comm, __entry->mark_start,
+		__entry->delta_m, __entry->demand,
+		__entry->sum, __entry->irqtime,
+		__entry->cs, __entry->ps, __entry->util,
+		__entry->curr_window, __entry->prev_window,
+		  __entry->active_windows
+		)
 );
 
 TRACE_EVENT(core_ctl_eval_need,
@@ -1812,62 +1898,6 @@ TRACE_EVENT(core_ctl_set_boost,
 		__entry->ret = ret;
 	),
 	TP_printk("refcount=%u, ret=%d", __entry->refcount, __entry->ret)
-);
-
-TRACE_EVENT(core_ctl_update_nr_need,
-
-	TP_PROTO(int cpu, int nr_need, int prev_misfit_need,
-		int nrrun, int max_nr, int nr_prev_assist),
-
-	TP_ARGS(cpu, nr_need, prev_misfit_need, nrrun, max_nr, nr_prev_assist),
-
-	TP_STRUCT__entry(
-		__field(int, cpu)
-		__field(int, nr_need)
-		__field(int, prev_misfit_need)
-		__field(int, nrrun)
-		__field(int, max_nr)
-		__field(int, nr_prev_assist)
-	),
-
-	TP_fast_assign(
-		__entry->cpu = cpu;
-		__entry->nr_need = nr_need;
-		__entry->prev_misfit_need = prev_misfit_need;
-		__entry->nrrun = nrrun;
-		__entry->max_nr = max_nr;
-		__entry->nr_prev_assist = nr_prev_assist;
-	),
-
-	TP_printk("cpu=%d nr_need=%d prev_misfit_need=%d nrrun=%d max_nr=%d nr_prev_assist=%d",
-		__entry->cpu, __entry->nr_need, __entry->prev_misfit_need,
-		__entry->nrrun, __entry->max_nr, __entry->nr_prev_assist)
-);
-
-TRACE_EVENT(core_ctl_notif_data,
-
-	TP_PROTO(u32 nr_big, u32 ta_load, u32 *ta_util, u32 *cur_cap),
-
-	TP_ARGS(nr_big, ta_load, ta_util, cur_cap),
-
-	TP_STRUCT__entry(
-		__field(u32, nr_big)
-		__field(u32, ta_load)
-		__array(u32, ta_util, MAX_CLUSTERS)
-		__array(u32, cur_cap, MAX_CLUSTERS)
-	),
-
-	TP_fast_assign(
-		__entry->nr_big = nr_big;
-		__entry->ta_load = ta_load;
-		memcpy(__entry->ta_util, ta_util, MAX_CLUSTERS * sizeof(u32));
-		memcpy(__entry->cur_cap, cur_cap, MAX_CLUSTERS * sizeof(u32));
-	),
-
-	TP_printk("nr_big=%u ta_load=%u ta_util=(%u %u) cur_cap=(%u %u)",
-		  __entry->nr_big, __entry->ta_load,
-		  __entry->ta_util[0], __entry->ta_util[1],
-		  __entry->cur_cap[0], __entry->cur_cap[1])
 );
 
 /*
