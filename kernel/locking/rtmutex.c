@@ -1483,7 +1483,7 @@ rt_mutex_fastunlock(struct rt_mutex *lock,
 		    bool (*slowfn)(struct rt_mutex *lock,
 				   struct wake_q_head *wqh))
 {
-	WAKE_Q(wake_q);
+	DEFINE_WAKE_Q(wake_q);
 	bool deboost;
 
 	if (likely(rt_mutex_cmpxchg_release(lock, current, NULL)))
@@ -1618,7 +1618,7 @@ bool __sched __rt_mutex_futex_unlock(struct rt_mutex *lock,
 
 void __sched rt_mutex_futex_unlock(struct rt_mutex *lock)
 {
-	WAKE_Q(wake_q);
+	DEFINE_WAKE_Q(wake_q);
 	bool deboost;
 
 	raw_spin_lock_irq(&lock->wait_lock);
