@@ -2082,6 +2082,8 @@ static inline void exit_umh(struct task_struct *tsk)
 					__exit_umh(tsk);
 }
 
+struct ksignal;
+
 #ifdef CONFIG_RSEQ
 
 /*
