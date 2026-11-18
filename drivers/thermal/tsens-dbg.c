@@ -13,9 +13,9 @@
 
 #include <asm/arch_timer.h>
 #include <linux/platform_device.h>
+#include <linux/sched/clock.h>
 #include "tsens.h"
 #include "tsens-mtc.h"
-#include <linux/sched/clock.h>
 
 /* debug defines */
 #define	TSENS_DBG_BUS_ID_0			0

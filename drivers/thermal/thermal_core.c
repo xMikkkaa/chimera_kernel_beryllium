@@ -4,6 +4,7 @@
  *  Copyright (C) 2008 Intel Corp
  *  Copyright (C) 2008 Zhang Rui <rui.zhang@intel.com>
  *  Copyright (C) 2008 Sujith Thomas <sujith.thomas@intel.com>
+ *  Copyright (C) 2018 XiaoMi, Inc.
  *
  *  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
  *
@@ -38,6 +39,7 @@
 #include <net/netlink.h>
 #include <net/genetlink.h>
 #include <linux/suspend.h>
+#include <linux/moduleparam.h>
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/thermal.h>
@@ -46,9 +48,8 @@
 #include "thermal_hwmon.h"
 
 #ifdef CONFIG_DRM
-#include <drm/drm_notifier.h>
+#include <linux/msm_drm_notify.h>
 #endif
-
 
 MODULE_AUTHOR("Zhang Rui");
 MODULE_DESCRIPTION("Generic thermal management sysfs support");
@@ -85,6 +86,17 @@ struct screen_monitor sm;
 static atomic_t switch_mode = ATOMIC_INIT(-1);
 static atomic_t temp_state = ATOMIC_INIT(0);
 static char boost_buf[128];
+
+#ifdef CONFIG_THERMAL_SUSPEND_RESUME
+static int prev_sconfig = 10;
+static int suspend_sconfig = -1;
+module_param(suspend_sconfig, int, 0644);
+#endif
+
+static int lock_enable = 0;
+static int lock_sconfig = -1;
+module_param(lock_enable, int, 0644);
+module_param(lock_sconfig, int, 0644);
 
 static struct thermal_governor *__find_governor(const char *name)
 {
@@ -681,6 +693,13 @@ void thermal_zone_device_update(struct thermal_zone_device *tz,
 	thermal_zone_set_trips(tz);
 
 	tz->notify_event = event;
+	/*
+	 * To prevent cooling_device throttling
+	 * when tz->temperature keep initialized status.
+	 */
+	if (tz->temperature == THERMAL_TEMP_INVALID ||
+		tz->temperature == THERMAL_TEMP_INVALID_LOW)
+		return;
 
 	for (count = 0; count < tz->trips; count++)
 		handle_thermal_trip(tz, count);
@@ -2698,17 +2717,37 @@ static ssize_t
 thermal_sconfig_store(struct device *dev,
 				      struct device_attribute *attr, const char *buf, size_t len)
 {
+	int rv;
 	int val = -1;
 
-	val = simple_strtol(buf, NULL, 10);
+	rv = kstrtoint(buf, 10, &val);
+	if(lock_enable)
+		atomic_set(&switch_mode, lock_sconfig);
+	else
+		atomic_set(&switch_mode, val);
 
-	atomic_set(&switch_mode, val);
+	if (rv)
+		return rv;
 
 	return len;
 }
 
 static DEVICE_ATTR(sconfig, 0664,
 		   thermal_sconfig_show, thermal_sconfig_store);
+
+#ifdef CONFIG_THERMAL_SUSPEND_RESUME
+void thermal_sconfig_suspend(void){
+	prev_sconfig = atomic_read(&switch_mode);
+	if (suspend_sconfig < -1 || suspend_sconfig > THERMAL_MAX_ACTIVE){
+		suspend_sconfig = -1;
+	}
+	atomic_set(&switch_mode, suspend_sconfig);
+}
+
+void thermal_sconfig_resume(void){
+	atomic_set(&switch_mode, prev_sconfig);
+}
+#endif
 
 static ssize_t
 thermal_boost_show(struct device *dev,
@@ -2740,11 +2779,14 @@ static ssize_t
 thermal_temp_state_store(struct device *dev,
 				      struct device_attribute *attr, const char *buf, size_t len)
 {
+	int rv;
 	int val = -1;
 
-	val = simple_strtol(buf, NULL, 10);
-
+	rv = kstrtoint(buf, 10, &val);
 	atomic_set(&temp_state, val);
+
+	if (rv)
+		return rv;
 
 	return len;
 }
@@ -2766,7 +2808,7 @@ static int create_thermal_message_node(void) {
 #ifdef CONFIG_DRM
 		ret = sysfs_create_file(&thermal_message_dev.kobj, &dev_attr_screen_state.attr);
 		if (ret < 0)
-			pr_warn("Thermal: create batt message node failed\n");
+			pr_warn("Thermal: create screen state node failed\n");
 #endif
 		ret = sysfs_create_file(&thermal_message_dev.kobj, &dev_attr_sconfig.attr);
 		if (ret < 0)
@@ -2798,23 +2840,27 @@ static void destroy_thermal_message_node(void) {
 #ifdef CONFIG_DRM
 static int screen_state_for_thermal_callback(struct notifier_block *nb, unsigned long val, void *data)
 {
-	struct drm_notify_data *evdata = data;
+	struct msm_drm_notifier *evdata = data;
 	unsigned int blank;
 
-	if (val != DRM_EVENT_BLANK || !tm || !evdata || !evdata->data)
+	if (val != MSM_DRM_EVENT_BLANK || !tm || !evdata || !evdata->data)
 		return 0;
 
 	blank = *(int *)(evdata->data);
 	switch (blank) {
-	case DRM_BLANK_LP1:
-		pr_warn("%s: DRM_BLANK_LP1\n", __func__);
-	case DRM_BLANK_POWERDOWN:
+	case MSM_DRM_BLANK_POWERDOWN:
 		sm.screen_state = 0;
-		pr_warn("%s: DRM_BLANK_POWERDOWN\n", __func__);
+		pr_warn("%s: MSM_DRM_BLANK_POWERDOWN\n", __func__);
+#ifdef CONFIG_THERMAL_SUSPEND_RESUME
+		thermal_sconfig_suspend();
+#endif
 		break;
-	case DRM_BLANK_UNBLANK:
+	case MSM_DRM_BLANK_UNBLANK:
 		sm.screen_state = 1;
-		pr_warn("%s: DRM_BLANK_UNBLANK\n", __func__);
+		pr_warn("%s: MSM_DRM_BLANK_UNBLANK\n", __func__);
+#ifdef CONFIG_THERMAL_SUSPEND_RESUME
+		thermal_sconfig_resume();
+#endif
 		break;
 	default:
 		break;
@@ -2868,7 +2914,7 @@ static int __init thermal_init(void)
 
 #ifdef CONFIG_DRM
 	sm.thermal_notifier.notifier_call = screen_state_for_thermal_callback;
-	if (drm_register_client(&sm.thermal_notifier) < 0) {
+	if (msm_drm_register_client(&sm.thermal_notifier) < 0) {
 		pr_warn("Thermal: register screen state callback failed\n");
 	}
 #endif
@@ -2893,7 +2939,7 @@ init_exit:
 static void thermal_exit(void)
 {
 #ifdef CONFIG_DRM
-	drm_unregister_client(&sm.thermal_notifier);
+	msm_drm_unregister_client(&sm.thermal_notifier);
 #endif
 	free_thermal_message();
 	unregister_pm_notifier(&thermal_pm_nb);

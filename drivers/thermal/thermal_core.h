@@ -2,7 +2,7 @@
  *  thermal_core.h
  *
  *  Copyright (C) 2012  Intel Corp
- *  Copyright (C) 2019 XiaoMi, Inc.
+ *  Copyright (C) 2018 XiaoMi, Inc.
  *  Author: Durgadoss R <durgadoss.r@intel.com>
  *
  * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -165,6 +165,11 @@ static inline
 void of_thermal_handle_trip_temp(struct thermal_zone_device *tz,
 					int trip_temp)
 { }
+#endif
+
+#ifdef CONFIG_THERMAL_SUSPEND_RESUME
+void thermal_sconfig_suspend(void);
+void thermal_sconfig_resume(void);
 #endif
 
 #endif /* __THERMAL_CORE_H__ */
