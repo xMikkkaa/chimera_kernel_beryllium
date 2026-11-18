@@ -71,6 +71,9 @@ VARIANT="default"
 # Disable Audio flag
 DISABLE_AUDIO="false"
 
+# Extreme thermal variant
+DUMMY_THERMAL="false"
+
 # Zip output directory
 ZIP_DIR="${KERNEL_DIR}/out/zip"
 
@@ -334,6 +337,11 @@ generate_defconfig() {
         exit 1
     fi
 
+    if [ "${DUMMY_THERMAL}" = "true" ]; then
+        "${KERNEL_DIR}/scripts/config" --file "${OUT_DIR}/.config" -e THERMAL_DUMMY
+        log_info "Extreme thermal variant: CONFIG_THERMAL_DUMMY=y"
+    fi
+
     log_success "Defconfig generated successfully"
 }
 
@@ -476,6 +484,7 @@ show_help() {
     echo "  Variant Options:"
     echo "    --nse        Non-System_Ext Variant"
     echo "    --dynamic    Dynamic Partition Variant (No fstab injection)"
+    echo "    --dummy-thermal  Extreme Thermal Variant (no mitigation, zip suffixed -Extreme)"
     echo ""
     echo "  Audio Options:"
     echo "    --no-audio   Disable Audio Variant"
@@ -603,6 +612,9 @@ main() {
             --no-audio)
                 DISABLE_AUDIO="true"
                 ;;
+            --dummy-thermal)
+                DUMMY_THERMAL="true"
+                ;;
             --tc-dir=*)
                 TC_DIR="${arg#--tc-dir=}"
                 TC_BIN="${TC_DIR}/bin"
@@ -638,6 +650,10 @@ main() {
         KERNEL_NAME="${KERNEL_NAME}-Disable-Audio-OC${OC_VAL}"
     else
         KERNEL_NAME="${KERNEL_NAME}${NAME_SUFFIX}-OC${OC_VAL}"
+    fi
+
+    if [ "${DUMMY_THERMAL}" = "true" ]; then
+        KERNEL_NAME="${KERNEL_NAME}-Extreme"
     fi
 
     if [ "${ACTION}" = "--help" ] || [ "${ACTION}" = "-h" ]; then
