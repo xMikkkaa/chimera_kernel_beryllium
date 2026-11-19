@@ -2581,6 +2581,7 @@ static void smblib_reg_work(struct work_struct *work)
 }
 #ifdef CONFIG_THERMAL
 #define MAX_TEMP_LEVEL		16
+#define BATT_WARM_TEMP		450	/* matches fg-jeita warm threshold */
 /* percent of ICL compared to base 5V for different PD voltage_min voltage */
 #define PD_6P5V_PERCENT		85
 #define PD_7P5V_PERCENT		75
@@ -2686,6 +2687,11 @@ int smblib_set_prop_system_temp_level(struct smb_charger *chg,
 		return -EINVAL;
 
 	chg->system_temp_level = val->intval;
+
+	/* thermal-engine also serves zones unrelated to the pack, so ignore
+	 * its vote until the battery is actually warm. */
+	if (batt_temp.intval < BATT_WARM_TEMP)
+		chg->system_temp_level = 0;
 
 	if (!chg->typec_present)
 		return 0;
