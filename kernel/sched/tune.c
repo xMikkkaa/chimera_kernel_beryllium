@@ -365,11 +365,7 @@ void restore_cgroup_boost_settings(void)
 		if (!allocated_group[i])
 			break;
 
-<<<<<<< HEAD
 		allocated_group[i]->sched_boost_enabled = true;
-=======
-		allocated_group[i]->sched_boost_enabled = true;
->>>>>>> f0df4921f0c7 (sched/tune: remove disabling sched_boost per cgroup)
 	}
 }
 
