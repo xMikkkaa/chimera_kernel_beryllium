@@ -337,7 +337,7 @@ static int qcom_cpufreq_hw_cpu_init(struct cpufreq_policy *policy)
 	struct em_data_callback em_cb = EM_DATA_CB(of_dev_pm_opp_get_cpu_power);
 	struct cpufreq_qcom *c;
 	struct device *cpu_dev;
-	int ret;
+	int ret, count;
 
 	cpu_dev = get_cpu_device(policy->cpu);
 	if (!cpu_dev) {
@@ -354,16 +354,20 @@ static int qcom_cpufreq_hw_cpu_init(struct cpufreq_policy *policy)
 
 	cpumask_copy(policy->cpus, &c->related_cpus);
 
-	ret = dev_pm_opp_get_opp_count(cpu_dev);
-	if (ret <= 0)
+	count = dev_pm_opp_get_opp_count(cpu_dev);
+	if (count <= 0)
 		dev_err(cpu_dev, "OPP table is not ready\n");
 
 	policy->fast_switch_possible = true;
-	policy->freq_table = c->table;
+	/* 4.9 fills cpuinfo from ->init, so the table goes through here. */
+	ret = cpufreq_table_validate_and_show(policy, c->table);
+	if (ret)
+		return ret;
+
 	policy->driver_data = c;
 	policy->dvfs_possible_from_any_cpu = true;
 
-	em_register_perf_domain(policy->cpus, ret, &em_cb);
+	em_register_perf_domain(policy->cpus, count, &em_cb);
 
 	if (c->dcvsh_irq > 0 && !c->is_irq_requested) {
 		snprintf(c->dcvsh_irq_name, sizeof(c->dcvsh_irq_name),
