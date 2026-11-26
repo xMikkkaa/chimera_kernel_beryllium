@@ -559,8 +559,6 @@ DECLARE_EVENT_CLASS(sched_cpu_load,
 		__field(	 u64, irqload			)
 		__field(unsigned int, max_freq			)
 		__field(unsigned int, power_cost		)
-		__field(	 int, cstate			)
-		__field(	 int, dstate			)
 	),
 
 	TP_fast_assign(
@@ -578,16 +576,13 @@ DECLARE_EVENT_CLASS(sched_cpu_load,
 		__entry->irqload		= irqload;
 		__entry->max_freq		= cpu_max_freq(rq->cpu);
 		__entry->power_cost		= power_cost;
-		__entry->cstate			= rq->cstate;
-		__entry->dstate			= rq->cluster->dstate;
 	),
 
-	TP_printk("cpu %u idle %d nr_run %u nr_big %u lsf %u capacity %u cr_avg %llu irqload %llu fmax %u power_cost %u cstate %d dstate %d",
+	TP_printk("cpu %u idle %d nr_run %u nr_big %u lsf %u capacity %u cr_avg %llu irqload %llu fmax %u power_cost %u",
 	__entry->cpu, __entry->idle, __entry->nr_running, __entry->nr_big_tasks,
 	__entry->load_scale_factor, __entry->capacity,
 	__entry->cumulative_runnable_avg, __entry->irqload,
-	__entry->max_freq, __entry->power_cost, __entry->cstate,
-	__entry->dstate)
+	__entry->max_freq, __entry->power_cost)
 );
 
 DEFINE_EVENT(sched_cpu_load, sched_cpu_load_lb,
@@ -1548,7 +1543,6 @@ TRACE_EVENT(sched_load_cfs_rq,
 		__dynamic_array(char,		path,
 				__trace_sched_path(cfs_rq, NULL, 0)	)
 		__field(	unsigned long,	load			)
-		__field(	unsigned long,	rbl_load		)
 		__field(	unsigned long,	util			)
 	),
 
@@ -1557,13 +1551,12 @@ TRACE_EVENT(sched_load_cfs_rq,
 		__trace_sched_path(cfs_rq, __get_dynamic_array(path),
 				   __get_dynamic_array_len(path));
 		__entry->load		= cfs_rq->avg.load_avg;
-		__entry->rbl_load 	= cfs_rq->avg.runnable_load_avg;
 		__entry->util		= cfs_rq->avg.util_avg;
 	),
 
-	TP_printk("cpu=%d path=%s load=%lu rbl_load=%lu util=%lu",
+	TP_printk("cpu=%d path=%s load=%lu util=%lu",
 		  __entry->cpu, __get_str(path), __entry->load,
-		  __entry->rbl_load,__entry->util)
+		  __entry->util)
 );
 
 /*
@@ -1606,7 +1599,6 @@ TRACE_EVENT(sched_load_se,
 		__array(	char,		comm,	TASK_COMM_LEN	      )
 		__field(	pid_t,		pid			      )
 		__field(	unsigned long,	load			      )
-		__field(	unsigned long,	rbl_load		      )
 		__field(	unsigned long,	util			      )
 	),
 
@@ -1622,13 +1614,12 @@ TRACE_EVENT(sched_load_se,
 				      p ? TASK_COMM_LEN : sizeof("(null)"));
 		__entry->pid = p ? p->pid : -1;
 		__entry->load = se->avg.load_avg;
-		__entry->rbl_load = se->avg.runnable_load_avg;
 		__entry->util = se->avg.util_avg;
 	),
 
-	TP_printk("cpu=%d path=%s comm=%s pid=%d load=%lu rbl_load=%lu util=%lu",
+	TP_printk("cpu=%d path=%s comm=%s pid=%d load=%lu util=%lu",
 		  __entry->cpu, __get_str(path), __entry->comm, __entry->pid,
-		  __entry->load, __entry->rbl_load, __entry->util)
+		  __entry->load, __entry->util)
 );
 
 /*
