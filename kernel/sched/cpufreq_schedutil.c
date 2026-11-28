@@ -13,6 +13,7 @@
 
 #include "sched.h"
 #include "tune.h"
+#include "walt/walt.h"
 
 #include <linux/sched/cpufreq.h>
 #include <trace/events/power.h>
@@ -71,7 +72,7 @@ struct sugov_cpu {
 	unsigned int		iowait_boost;
 	u64			last_update;
 
-	struct sched_walt_cpu_load walt_load;
+	struct walt_cpu_load walt_load;
 
 	unsigned long		bw_dl;
 	unsigned long		min;
@@ -141,11 +142,7 @@ static bool sugov_should_update_freq(struct sugov_policy *sg_policy, u64 time)
 
 static inline bool use_pelt(void)
 {
-#ifdef CONFIG_SCHED_WALT
-	return false;
-#else
 	return true;
-#endif
 }
 
 static inline bool conservative_pl(void)
@@ -244,7 +241,6 @@ static void sugov_calc_avg_cap(struct sugov_policy *sg_policy, u64 curr_ws,
 	if (use_pelt())
 		return;
 
-	BUG_ON(curr_ws < last_ws);
 	if (curr_ws <= last_ws)
 		return;
 
@@ -452,16 +448,14 @@ unsigned long schedutil_cpu_util(int cpu, unsigned long util_cfs,
 static unsigned long sugov_get_util(struct sugov_cpu *sg_cpu)
 {
 	struct rq *rq = cpu_rq(sg_cpu->cpu);
-	unsigned long util = cpu_util_cfs(rq);
+	unsigned long util = READ_ONCE(rq->cfs.avg.util_avg);
 	unsigned long max = arch_scale_cpu_capacity(sg_cpu->cpu);
 
 	sg_cpu->max = max;
 	sg_cpu->bw_dl = cpu_bw_dl(rq);
 
-	/* Sum rq utilization; boosted_cpu_util() also fills walt_load. */
-	util = boosted_cpu_util(sg_cpu->cpu, &sg_cpu->walt_load);
 
-	return schedutil_cpu_util(sg_cpu->cpu, util - cpu_util_rt(rq), max,
+	return schedutil_cpu_util(sg_cpu->cpu, util, max,
 				  FREQUENCY_UTIL, NULL);
 }
 
