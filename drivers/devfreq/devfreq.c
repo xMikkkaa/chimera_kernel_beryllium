@@ -527,12 +527,16 @@ static int devfreq_notifier_call(struct notifier_block *nb, unsigned long type,
 	mutex_lock(&devfreq->lock);
 
 	devfreq->scaling_min_freq = find_available_min_freq(devfreq);
+	if (!devfreq->scaling_min_freq)
+		devfreq->scaling_min_freq = devfreq->min_freq;
 	if (!devfreq->scaling_min_freq) {
 		mutex_unlock(&devfreq->lock);
 		return -EINVAL;
 	}
 
 	devfreq->scaling_max_freq = find_available_max_freq(devfreq);
+	if (!devfreq->scaling_max_freq)
+		devfreq->scaling_max_freq = devfreq->max_freq;
 	if (!devfreq->scaling_max_freq) {
 		mutex_unlock(&devfreq->lock);
 		return -EINVAL;
@@ -626,27 +630,31 @@ struct devfreq *devfreq_add_device(struct device *dev,
 
 	if (!devfreq->profile->max_state && !devfreq->profile->freq_table) {
 		mutex_unlock(&devfreq->lock);
+		/*
+		 * No OPP table and no freq table: keep the device usable
+		 * without limits, as it was before the OPP port. Only a real
+		 * allocation failure aborts the registration.
+		 */
 		err = set_freq_table(devfreq);
-		if (err < 0)
+		if (err && err != -EINVAL)
 			goto err_out;
 		mutex_lock(&devfreq->lock);
 	}
 	devfreq_set_freq_limits(devfreq);
 
+	/*
+	 * Devices that provide neither OPP nor a freq table (vidc buses,
+	 * gpubw) leave both limits at zero and still work through their
+	 * own governor ops, so a missing limit is not fatal here.
+	 */
 	devfreq->scaling_min_freq = find_available_min_freq(devfreq);
-	if (!devfreq->scaling_min_freq) {
-		mutex_unlock(&devfreq->lock);
-		err = -EINVAL;
-		goto err_dev;
-	}
+	if (!devfreq->scaling_min_freq)
+		devfreq->scaling_min_freq = devfreq->min_freq;
 	devfreq->min_freq = devfreq->scaling_min_freq;
 
 	devfreq->scaling_max_freq = find_available_max_freq(devfreq);
-	if (!devfreq->scaling_max_freq) {
-		mutex_unlock(&devfreq->lock);
-		err = -EINVAL;
-		goto err_dev;
-	}
+	if (!devfreq->scaling_max_freq)
+		devfreq->scaling_max_freq = devfreq->max_freq;
 	devfreq->max_freq = devfreq->scaling_max_freq;
 
 	dev_set_name(&devfreq->dev, "devfreq%d",
@@ -702,9 +710,6 @@ err_init:
 
 	device_unregister(&devfreq->dev);
 	devfreq = NULL;
-err_dev:
-	if (devfreq)
-		kfree(devfreq);
 err_out:
 	return ERR_PTR(err);
 }
