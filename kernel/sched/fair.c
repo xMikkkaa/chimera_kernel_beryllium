@@ -28,6 +28,11 @@
 #include "walt/walt.h"
 #include <trace/hooks/sched.h>
 #include <trace/events/sched.h>
+#ifdef CONFIG_SCHED_BORE
+#include <linux/cpufreq.h>
+#include <linux/sched/sysctl.h>
+#include <linux/sysctl.h>
+#endif
 
 
 static inline void walt_init_cfs_rq_stats(struct cfs_rq *cfs_rq) {}
@@ -123,6 +128,109 @@ uint __read_mostly sched_burst_cache_lifetime   = 30000000;
 
 #define MAX_BURST_PENALTY (39U <<2)
 
+#define BORE_GOV_UNKNOWN 0
+#define BORE_GOV_ALLOW   1
+#define BORE_GOV_DENY    2
+
+static u8 bore_gov_state[NR_CPUS];
+static uint bore_request = 1;
+
+static bool bore_gov_allowed(const char *name)
+{
+	return name && (!strcmp(name, "powersave") || !strcmp(name, "schedutil"));
+}
+
+static void bore_recompute(void)
+{
+	bool ok = true;
+	int cpu;
+
+	for (cpu = 0; cpu < nr_cpu_ids; cpu++) {
+		if (bore_gov_state[cpu] == BORE_GOV_DENY) {
+			ok = false;
+			break;
+		}
+	}
+
+	WRITE_ONCE(sched_bore, ok && bore_request);
+}
+
+int sched_bore_handler(struct ctl_table *table, int write,
+		       void __user *buffer, size_t *lenp, loff_t *ppos)
+{
+	int val = READ_ONCE(sched_bore) ? 1 : 0;
+	struct ctl_table tmp = {
+		.data		= &val,
+		.maxlen		= sizeof(int),
+		.mode		= table->mode,
+		.proc_handler	= proc_dointvec_minmax,
+		.extra1		= table->extra1,
+		.extra2		= table->extra2,
+	};
+	int ret;
+
+	if (!write)
+		return proc_dointvec_minmax(&tmp, 0, buffer, lenp, ppos);
+
+	ret = proc_dointvec_minmax(&tmp, 1, buffer, lenp, ppos);
+	if (ret)
+		return ret;
+
+	bore_request = val ? 1 : 0;
+	bore_recompute();
+
+	return 0;
+}
+
+static int bore_gov_notify(struct notifier_block *nb, unsigned long event, void *data)
+{
+	struct cpufreq_policy *policy = data;
+
+	switch (event) {
+	case CPUFREQ_CREATE_POLICY:
+	case CPUFREQ_NOTIFY:
+		if (!policy || !policy->governor)
+			break;
+		bore_gov_state[policy->cpu] =
+			bore_gov_allowed(policy->governor->name) ?
+			BORE_GOV_ALLOW : BORE_GOV_DENY;
+		bore_recompute();
+		break;
+	case CPUFREQ_REMOVE_POLICY:
+		if (policy)
+			bore_gov_state[policy->cpu] = BORE_GOV_UNKNOWN;
+		bore_recompute();
+		break;
+	}
+
+	return NOTIFY_OK;
+}
+
+static struct notifier_block bore_gov_nb = {
+	.notifier_call = bore_gov_notify,
+};
+
+static int __init bore_gov_init(void)
+{
+	int cpu;
+
+	for_each_possible_cpu(cpu) {
+		struct cpufreq_policy *policy = cpufreq_cpu_get(cpu);
+
+		if (!policy)
+			continue;
+		if (policy->cpu == cpu && policy->governor)
+			bore_gov_state[cpu] =
+				bore_gov_allowed(policy->governor->name) ?
+				BORE_GOV_ALLOW : BORE_GOV_DENY;
+		cpufreq_cpu_put(policy);
+	}
+	bore_recompute();
+
+	return cpufreq_register_notifier(&bore_gov_nb, CPUFREQ_POLICY_NOTIFIER);
+}
+late_initcall(bore_gov_init);
+
 static inline u32 log2plus1_u64_u32f8(u64 v) {
 	u32 msb = fls64(v);
 	s32 excess_bits = msb - 9;
@@ -152,7 +260,7 @@ static void update_burst_score(struct sched_entity *se) {
 	prio = p->static_prio - MAX_RT_PRIO;
 	prev_prio = min(39, prio + se->burst_score);
 
-	se->burst_score = se->burst_penalty >> 2;
+	se->burst_score = bore_active() ? se->burst_penalty >> 2 : 0;
 
 	new_prio = min(39, prio + se->burst_score);
 	if (new_prio != prev_prio)
@@ -173,6 +281,13 @@ static inline u32 binary_smooth(u32 new, u32 old) {
 }
 
 static void restart_burst(struct sched_entity *se) {
+	if (unlikely(!bore_active())) {
+		se->burst_penalty = se->prev_burst_penalty =
+		se->curr_burst_penalty = se->burst_time = 0;
+		update_burst_score(se);
+		return;
+	}
+
 	se->burst_penalty = se->prev_burst_penalty =
 		binary_smooth(se->curr_burst_penalty, se->prev_burst_penalty);
 	se->curr_burst_penalty = 0;
@@ -929,9 +1044,18 @@ static void update_curr(struct cfs_rq *cfs_rq)
 	schedstat_add(cfs_rq->exec_clock, delta_exec);
 
 #ifdef CONFIG_SCHED_BORE
-	curr->burst_time += delta_exec;
-	update_burst_penalty(curr);
-	curr->vruntime += max(1ULL, calc_delta_fair(delta_exec, curr));
+	if (likely(bore_active())) {
+		curr->burst_time += delta_exec;
+		update_burst_penalty(curr);
+		curr->vruntime += max(1ULL, calc_delta_fair(delta_exec, curr));
+	} else {
+		/* gated off: drop any boost the task still carries */
+		curr->burst_time = 0;
+		curr->burst_penalty = 0;
+		curr->curr_burst_penalty = 0;
+		update_burst_score(curr);
+		curr->vruntime += calc_delta_fair(delta_exec, curr);
+	}
 #else // !CONFIG_SCHED_BORE
 	curr->vruntime += calc_delta_fair(delta_exec, curr);
 #endif // CONFIG_SCHED_BORE

@@ -3049,8 +3049,10 @@ static inline void inherit_burst(struct task_struct *p) {
 }
 
 static void sched_post_fork_bore(struct task_struct *p) {
-	if (p->sched_class == &fair_sched_class)
+	if (bore_active() && p->sched_class == &fair_sched_class)
 		inherit_burst(p);
+	else
+		p->se.prev_burst_penalty = 0;
 	p->se.burst_penalty = p->se.prev_burst_penalty;
 }
 #endif // CONFIG_SCHED_BORE

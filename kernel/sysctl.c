@@ -485,8 +485,8 @@ static struct ctl_table kern_table[] = {
 		.data		= &sched_bore,
 		.maxlen		= sizeof(unsigned int),
 		.mode		= 0644,
-		.proc_handler	= proc_dointvec_minmax,
-		.extra1		= &one,
+		.proc_handler	= sched_bore_handler,
+		.extra1		= &zero,
 		.extra2		= &one,
 	},
 	{
