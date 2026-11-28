@@ -124,6 +124,9 @@ static ssize_t write_irq_affinity(int type, struct file *file,
 	cpumask_var_t new_value;
 	int err;
 
+	if (sbalance_deny_userspace_affinity())
+		return -EPERM;
+
 	if (!irq_can_set_affinity_usr(irq) || no_irq_affinity)
 		return -EIO;
 

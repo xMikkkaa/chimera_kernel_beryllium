@@ -108,9 +108,11 @@ static inline void unregister_handler_proc(unsigned int irq,
 #endif
 
 #ifdef CONFIG_IRQ_SBALANCE
+extern bool sbalance_deny_userspace_affinity(void);
 extern void sbalance_desc_add(struct irq_desc *desc);
 extern void sbalance_desc_del(struct irq_desc *desc);
 #else
+static inline bool sbalance_deny_userspace_affinity(void) { return false; }
 static inline void sbalance_desc_add(struct irq_desc *desc) { }
 static inline void sbalance_desc_del(struct irq_desc *desc) { }
 #endif

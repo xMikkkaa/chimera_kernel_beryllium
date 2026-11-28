@@ -64,6 +64,17 @@ struct bal_domain {
 	int cpu;
 };
 
+static bool block_userspace_irqbalance = true;
+module_param_named(block_userspace_irqbalance, block_userspace_irqbalance,
+		   bool, 0644);
+
+/* Userspace irqbalancers re-pin IRQs behind SBalance's back; refuse those */
+bool sbalance_deny_userspace_affinity(void)
+{
+	return block_userspace_irqbalance &&
+	       !strcmp(current->comm, "msm_irqbalance");
+}
+
 static LIST_HEAD(bal_irq_list);
 static DEFINE_SPINLOCK(bal_irq_lock);
 static DEFINE_PER_CPU(struct bal_domain, balance_data);
