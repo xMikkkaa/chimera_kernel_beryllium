@@ -108,6 +108,16 @@ config MQ_IOSCHED_CPQ
 	  priority-aging. The scheduler is derived from a
 	  reverse-engineering of Xiaomi's proprietary cpq.ko module.
 
+config MQ_IOSCHED_ADIOS
+	tristate "Adaptive Deadline I/O scheduler"
+	default n
+	---help---
+	  The Adaptive Deadline I/O Scheduler (ADIOS) is a multi-queue I/O
+	  scheduler with learning-based adaptive latency control. It predicts
+	  completion latency from recent samples and packs dispatches inside a
+	  latency window, giving synchronous requests FIFO-like deadlines while
+	  letting asynchronous requests be reordered for throughput.
+
 config IOSCHED_BFQ
 	tristate "BFQ I/O scheduler"
 	default n

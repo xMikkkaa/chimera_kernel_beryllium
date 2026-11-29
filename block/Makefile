@@ -25,6 +25,9 @@ obj-$(CONFIG_IOSCHED_ANXIETY)	+= anxiety-iosched.o
 obj-$(CONFIG_MQ_IOSCHED_DEADLINE)	+= mq-deadline.o
 obj-$(CONFIG_MQ_IOSCHED_KYBER)	+= kyber-iosched.o
 obj-$(CONFIG_MQ_IOSCHED_CPQ)	+= cpq-iosched.o
+obj-$(CONFIG_MQ_IOSCHED_ADIOS)	+= adios.o
+
+CFLAGS_adios.o := -std=gnu11 -Wno-declaration-after-statement
 bfq-y				:= bfq-iosched.o bfq-wf2q.o bfq-cgroup.o
 obj-$(CONFIG_IOSCHED_BFQ)	+= bfq.o
 
