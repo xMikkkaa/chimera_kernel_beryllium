@@ -192,6 +192,14 @@ void blk_stat_enable_accounting(struct request_queue *q)
 	spin_unlock(&q->stats->lock);
 }
 
+void blk_stat_disable_accounting(struct request_queue *q)
+{
+	spin_lock(&q->stats->lock);
+	q->stats->enable_accounting = false;
+	blk_queue_flag_clear(QUEUE_FLAG_STATS, q);
+	spin_unlock(&q->stats->lock);
+}
+
 struct blk_queue_stats *blk_alloc_queue_stats(void)
 {
 	struct blk_queue_stats *stats;
