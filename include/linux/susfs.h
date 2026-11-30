@@ -11,6 +11,9 @@
 #define SUSFS_SHELL_TMP_INO		2056
 #define SUSFS_MAX_MNT_ID_MAP		256
 
+#define SUSFS_TIF_UID_CHECKED		36
+#define SUSFS_TIF_UID_HIDE		37
+
 struct file;
 struct kstat;
 struct path;
@@ -27,6 +30,7 @@ struct susfs_mnt_id_map {
 	} entries[SUSFS_MAX_MNT_ID_MAP];
 };
 
+bool susfs_uid_gated(void);
 const char *susfs_get_spoofed_mount_source(struct vfsmount *mnt,
 					   const char *devname);
 void susfs_spoof_sus_kstat(const struct path *path, struct kstat *stat);

@@ -56,9 +56,29 @@ static DEFINE_MUTEX(susfs_resolve_lock);
 static DEFINE_MUTEX(susfs_scrub_lock);
 static bool susfs_resolved;
 
-static bool susfs_uid_gated(void)
+#ifdef CONFIG_KSU
+extern bool ksu_uid_should_umount(uid_t uid);
+#endif
+
+bool susfs_uid_gated(void)
 {
-	return current_uid().val >= 10000;
+	uid_t uid = current_uid().val;
+
+	if (likely(uid < 10000))
+		return false;
+
+	if (likely(test_thread_flag(SUSFS_TIF_UID_CHECKED)))
+		return test_thread_flag(SUSFS_TIF_UID_HIDE);
+
+#ifdef CONFIG_KSU
+	if (ksu_uid_should_umount(uid))
+		set_thread_flag(SUSFS_TIF_UID_HIDE);
+#else
+	set_thread_flag(SUSFS_TIF_UID_HIDE);
+#endif
+	set_thread_flag(SUSFS_TIF_UID_CHECKED);
+
+	return test_thread_flag(SUSFS_TIF_UID_HIDE);
 }
 
 static struct inode *susfs_path_inode(const char *path)

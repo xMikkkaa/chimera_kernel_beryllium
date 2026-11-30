@@ -275,7 +275,7 @@ static int mounts_open_common(struct inode *inode, struct file *file,
 	 * mount namespace divergence from detection tools */
 	reader_uid = current_uid();
 	target_uid = task_uid(task);
-	if (reader_uid.val >= 10000 && !uid_eq(reader_uid, target_uid)) {
+	if (susfs_uid_gated() && !uid_eq(reader_uid, target_uid)) {
 		put_task_struct(task);
 		ret = -EACCES;
 		goto err;
