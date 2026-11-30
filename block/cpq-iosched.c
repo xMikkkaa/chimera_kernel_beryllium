@@ -23,6 +23,8 @@
 #include <linux/hashtable.h>
 #include <linux/elevator.h>
 
+#include <asm/memory.h>
+
 #include <trace/events/block.h>
 
 #include "blk-mq.h"
@@ -139,8 +141,11 @@ struct cpq_data {
 /*
  * Per-request data
  */
+#define CPQ_RQ_MAGIC	0x43505152	/* "CPQR" */
+
 struct cpq_rq {
 	struct hlist_node hash;
+	u32 magic;
 
 	unsigned long deadline;
 	unsigned long issue_time;
@@ -514,6 +519,7 @@ static void cpq_prepare_request(struct request *rq, struct bio *bio)
 	}
 
 	INIT_HLIST_NODE(&crq->hash);
+	crq->magic = CPQ_RQ_MAGIC;
 
 	crq->deadline = jiffies;
 	crq->issue_time = jiffies;
@@ -529,21 +535,29 @@ static void cpq_prepare_request(struct request *rq, struct bio *bio)
  */
 static void cpq_finish_request(struct request *rq)
 {
-	struct cpq_rq *crq = rq->elv.priv[0];
+	struct cpq_rq *crq;
 	struct cpq_data *cd;
-	struct cpq_queue *cq;
 
-	if (!crq)
+	/*
+	 * A request can be completed and timed out at the same time, so only
+	 * the caller that takes the pointer may account and free the state.
+	 */
+	crq = xchg(&rq->elv.priv[0], NULL);
+	if (!crq || (unsigned long)crq < PAGE_OFFSET)
+		return;
+
+	if (crq->magic != CPQ_RQ_MAGIC)
 		return;
 
 	if (rq->q && rq->q->elevator) {
 		cd = rq->q->elevator->elevator_data;
-		cq = &cd->groups[crq->group].prio[crq->prio];
-		atomic_inc(&cq->completed);
+		if (cd && crq->group < CPQ_GROUPS &&
+		    crq->prio < CPQ_PRIO_LEVELS)
+			atomic_inc(&cd->groups[crq->group].prio[crq->prio].completed);
 	}
 
+	crq->magic = 0;
 	kfree(crq);
-	rq->elv.priv[0] = NULL;
 }
 
 /*
