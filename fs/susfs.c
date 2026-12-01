@@ -41,6 +41,7 @@ struct susfs_scrub_file {
 	struct inode *inode;
 	char *data;
 	size_t size;
+	bool no_scrub;
 };
 
 static struct susfs_scrub_file susfs_scrub_files[] = {
@@ -218,9 +219,10 @@ static struct susfs_scrub_file *susfs_scrub_match(struct inode *inode)
 	return NULL;
 }
 
-static void susfs_scrub_text(char *buf, size_t size)
+static bool susfs_scrub_text(char *buf, size_t size)
 {
 	size_t i;
+	bool changed = false;
 
 	for (i = 0; i + SUSFS_SCRUB_TOKEN_LEN <= size; i++) {
 		if (!strncasecmp(buf + i, SUSFS_SCRUB_TOKEN,
@@ -228,8 +230,10 @@ static void susfs_scrub_text(char *buf, size_t size)
 			memcpy(buf + i, SUSFS_SCRUB_REPLACE,
 			       SUSFS_SCRUB_TOKEN_LEN);
 			i += SUSFS_SCRUB_TOKEN_LEN - 1;
+			changed = true;
 		}
 	}
+	return changed;
 }
 
 static ssize_t susfs_kernel_read(struct file *file, char *buf, size_t count,
@@ -280,7 +284,12 @@ static void susfs_scrub_fill(struct susfs_scrub_file *sf, struct file *file)
 		done += n;
 	}
 
-	susfs_scrub_text(data, done);
+	if (!susfs_scrub_text(data, done)) {
+		vfree(data);
+		WRITE_ONCE(sf->no_scrub, true);
+		return;
+	}
+
 	sf->size = done;
 	smp_store_release(&sf->data, data);
 }
@@ -298,7 +307,7 @@ bool susfs_spoof_read(struct file *file, char __user *buf, size_t count,
 	susfs_resolve();
 
 	sf = susfs_scrub_match(file_inode(file));
-	if (!sf)
+	if (!sf || READ_ONCE(sf->no_scrub))
 		return false;
 
 	data = smp_load_acquire(&sf->data);
