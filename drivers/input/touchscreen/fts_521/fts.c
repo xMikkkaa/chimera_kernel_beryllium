@@ -59,13 +59,12 @@
 #include <drm/drm_notifier.h>
 #endif
 #include <linux/backlight.h>
-#include <linux/cpu.h>
+
 
 #include <linux/fb.h>
 #include <linux/proc_fs.h>
 #include <linux/uaccess.h>
 #include <linux/debugfs.h>
-#include <linux/hwinfo.h>
 #ifdef KERNEL_ABOVE_2_6_38
 #include <linux/input/mt.h>
 #endif
@@ -87,8 +86,6 @@
 #ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE
 #include "../xiaomi/xiaomi_touch.h"
 #endif
-
-#define PROC_SYMLINK_PATH "touchpanel"
 
 /**
  * Event handler installer helpers
@@ -153,7 +150,6 @@ static u8 key_mask;
 #ifdef CONFIG_INPUT_PRESS_NDT
 bool fts_fod_status;
 #endif
-extern void lpm_disable_for_input(bool on);
 extern spinlock_t fts_int;
 struct fts_ts_info *fts_info;
 
@@ -188,7 +184,6 @@ void release_all_touches(struct fts_ts_info *info)
 		input_report_abs(info->input_dev, ABS_MT_TRACKING_ID, -1);
 	}
 	input_sync(info->input_dev);
-	lpm_disable_for_input(false);
 	info->touch_id = 0;
 #ifdef STYLUS_MODE
 	info->stylus_id = 0;
@@ -2315,42 +2310,6 @@ static ssize_t fts_fod_status_store(struct device *dev,
 	return count;
 }
 
-static ssize_t fts_gesture_enable_store(struct device *dev,
-					struct device_attribute *attr,
-					const char *buf, size_t count)
-{
-	unsigned int input = 0;
-	static const char *fts_gesture_on = "01 20";
-	static const char *fts_gesture_off = "00 20";
-	struct fts_ts_info *info = dev_get_drvdata(dev);
-	char *gesture_result;
-	int size = 6 * 2 + 1;
-	if (sscanf(buf, "%u", &input) != 1)
-		return -EINVAL;
-
-	if (input == 1) {
-		gesture_result = (u8 *) kzalloc(size, GFP_KERNEL);
-		fts_gesture_mask_store(info->dev, NULL,
-				fts_gesture_on, strlen(fts_gesture_on));
-		fts_gesture_mask_show(info->dev, NULL,
-				gesture_result);
-	} else {
-		gesture_result = (u8 *) kzalloc(size, GFP_KERNEL);
-		fts_gesture_mask_store(info->dev, NULL,
-				fts_gesture_off, strlen(fts_gesture_off));
-		fts_gesture_mask_show(info->dev, NULL,
-				gesture_result);
-	}
-
-	if (strncmp("{ 00000000 }", gesture_result, size - 1))
-		logError(1, "%s %s: store gesture mask error\n", tag, __func__);
-
-	kfree(gesture_result);
-	gesture_result = NULL;
-
-	return count;
-}
-
 #ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE
 static struct xiaomi_touch_interface xiaomi_touch_interfaces;
 #ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE_GAMEMODE
@@ -3166,8 +3125,7 @@ static ssize_t fts_secure_touch_show (struct device *dev, struct device_attribut
 }
 #endif
 
-static DEVICE_ATTR(gesture_enable, (S_IRUGO | S_IWUSR),
-		   fts_gesture_mask_show, fts_gesture_enable_store);
+
 static DEVICE_ATTR(fts_lockdown, (S_IRUGO | S_IWUSR | S_IWGRP),
 		   fts_lockdown_show, fts_lockdown_store);
 static DEVICE_ATTR(fwupdate, (S_IRUGO | S_IWUSR | S_IWGRP), fts_fwupdate_show,
@@ -3279,7 +3237,6 @@ static struct attribute *fts_attr_group[] = {
 	&dev_attr_doze_time.attr,
 	&dev_attr_grip_enable.attr,
 	&dev_attr_grip_area.attr,
-	&dev_attr_gesture_enable.attr,
 #ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE_GAMEMODE
 	&dev_attr_touchgame.attr,
 #endif
@@ -3388,8 +3345,8 @@ static void fts_enter_pointer_event_handler(struct fts_ts_info *info,
 	distance = 0;
 
 #ifdef CONFIG_INPUT_PRESS_NDT
+	z = ndt_get_pressure(1, x, y);
 	if (fts_is_in_fodarea(x, y)) {
-		z = ndt_get_pressure(1, x, y);
 		if (!finger_report_flag) {
 			logError(1, "%s  %s finger down in the fod area\n", tag, __func__);
 			finger_report_flag = true;
@@ -3533,7 +3490,6 @@ static void fts_leave_pointer_event_handler(struct fts_ts_info *info,
 		input_report_key(info->input_dev, BTN_TOUCH, touch_condition);
 		if (!touch_condition)
 			input_report_key(info->input_dev, BTN_TOOL_FINGER, 0);
-		lpm_disable_for_input(false);
 	}
 	input_report_abs(info->input_dev, ABS_MT_TRACKING_ID, -1);
 	dev_dbg(info->dev,
@@ -4115,12 +4071,10 @@ static irqreturn_t fts_event_handler(int irq, void *ts_info)
 	}
 #endif
 
-	lpm_disable_for_input(true);
 	if (info->dev_pm_suspend) {
 		error = wait_for_completion_timeout(&info->dev_pm_suspend_completion, msecs_to_jiffies(700));
 		if (!error) {
 			logError(1, "%s system(i2c) can't finished resuming procedure, skip it", tag);
-			lpm_disable_for_input(false);
 			return IRQ_HANDLED;
 			}
 	}
@@ -4157,8 +4111,6 @@ static irqreturn_t fts_event_handler(int irq, void *ts_info)
 	}
 	input_sync(info->input_dev);
 	info->irq_status = false;
-	if (!info->touch_id)
-		lpm_disable_for_input(false);
 #ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE_GAMEMODE
 	if (wait_queue_complete)
 		wake_up(&info->wait_queue);
@@ -4185,8 +4137,8 @@ static const char *fts_get_config(struct fts_ts_info *info)
 	ret |= fts_enableInterrupt();
 
 	for (i = 0; i < pdata->config_array_size; i++) {
-		if ((info->lockdown_info[0] ==
-		     pdata->config_array[i].tp_vendor))
+		if (info->lockdown_info[0] ==
+		     pdata->config_array[i].tp_vendor)
 			break;
 	}
 
@@ -4217,8 +4169,8 @@ static const char *fts_get_limit(struct fts_ts_info *info)
 	ret |= fts_enableInterrupt();
 
 	for (i = 0; i < pdata->config_array_size; i++) {
-		if ((info->lockdown_info[0] ==
-		     pdata->config_array[i].tp_vendor))
+		if (info->lockdown_info[0] ==
+		     pdata->config_array[i].tp_vendor)
 			break;
 	}
 
@@ -4338,7 +4290,7 @@ int fts_fw_update(struct fts_ts_info *info, const char *fw_name, int force)
 			 tag, __func__, ret);
 	}
 
-	if ((init_type == NO_INIT)) {
+	if (init_type == NO_INIT) {
 #ifdef PRE_SAVED_METHOD
 		if (systemInfo.u8_cfgAfeVer != systemInfo.u8_cxAfeVer) {
 			init_type = SPECIAL_FULL_PANEL_INIT;
@@ -4454,13 +4406,12 @@ static int fts_interrupt_install(struct fts_ts_info *info)
 	/* disable interrupts in any case */
 	error = fts_disableInterrupt();
 	logError(1, "%s Interrupt Mode\n", tag);
-	if (request_threaded_irq(info->client->irq, NULL, fts_event_handler, IRQ_FLAGS,
+	if (request_threaded_irq(info->client->irq, NULL, fts_event_handler, info->board->irq_flags,
 			 FTS_TS_DRV_NAME, info)) {
 		logError(1, "%s Request irq failed\n", tag);
 		kfree(info->event_dispatch_table);
 		error = -EBUSY;
 	} else {
-		irq_set_affinity(info->client->irq, cpu_perf_mask);
 		disable_irq(info->client->irq);
 	}
 
@@ -4954,8 +4905,6 @@ static int fts_drm_state_chg_callback(struct notifier_block *nb,
 				return NOTIFY_OK;
 
 			logError(1, "%s %s: FB_BLANK_POWERDOWN\n", tag, __func__);
-
-			irq_set_affinity(info->client->irq, cpumask_of(0));
 			queue_work(info->event_wq, &info->suspend_work);
 		} else if (val == DRM_EVENT_BLANK && blank == DRM_BLANK_UNBLANK) {
 #ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE_SENSOR
@@ -4967,7 +4916,6 @@ static int fts_drm_state_chg_callback(struct notifier_block *nb,
 #endif
 			logError(1, "%s %s: FB_BLANK_UNBLANK\n", tag, __func__);
 
-			irq_set_affinity(info->client->irq, cpu_perf_mask);
 			queue_work(info->event_wq, &info->resume_work);
 		}
 	}
@@ -5356,6 +5304,11 @@ static int parse_dt(struct device *dev, struct fts_hw_platform_data *bdata)
 		bdata->reset_gpio = GPIO_NOT_DEFINED;
 	}
 
+	retval = of_property_read_u32(np, "fts,irq-flags", &temp_val);
+	if (retval < 0)
+		return retval;
+	else
+		bdata->irq_flags = temp_val;
 	retval = of_property_read_u32(np, "fts,x-max", &temp_val);
 	if (retval < 0)
 		bdata->x_max = X_AXIS_MAX;
@@ -5511,34 +5464,6 @@ static void fts_switch_mode_work(struct work_struct *work)
 		kfree(ms);
 		ms = NULL;
 	}
-}
-
-static ssize_t fts_input_symlink(struct fts_ts_info *info) {
-	char *driver_path;
-	int ret = 0;
-
-	if (info->input_proc) {
-		proc_remove(info->input_proc);
-		info->input_proc = NULL;
-	}
-
-	driver_path = kzalloc(PATH_MAX, GFP_KERNEL);
-	if (!driver_path) {
-		return -ENOMEM;
-	}
-
-	sprintf(driver_path, "/sys%s",
-			kobject_get_path(&info->input_dev->dev.kobj, GFP_KERNEL));
-
-	pr_info("%s: driver_path=%s\n", __func__, driver_path);
-	info->input_proc = proc_symlink(PROC_SYMLINK_PATH, NULL, driver_path);
-	if (!info->input_proc) {
-		ret = -ENOMEM;
-	}
-
-	kfree(driver_path);
-
-	return ret;
 }
 
 static int fts_input_event(struct input_dev *dev, unsigned int type,
@@ -6075,6 +6000,7 @@ static int fts_probe(struct spi_device *client)
 	int retval;
 	int skip_5_1 = 0;
 	u16 bus_type;
+	u8 *tp_maker;
 	const char *display_name;
 
 	logError(1, "%s %s: driver ver: %s\n", tag, __func__,
@@ -6220,8 +6146,6 @@ static int fts_probe(struct spi_device *client)
 	info->input_dev->event = fts_input_event;
 	input_set_drvdata(info->input_dev, info);
 
-	info->input_proc = NULL;
-
 	__set_bit(EV_SYN, info->input_dev->evbit);
 	__set_bit(EV_KEY, info->input_dev->evbit);
 	__set_bit(EV_ABS, info->input_dev->evbit);
@@ -6300,11 +6224,6 @@ static int fts_probe(struct spi_device *client)
 		logError(1, "%s ERROR: No such input device\n", tag);
 		error = -ENODEV;
 		goto ProbeErrorExit_5_1;
-	}
-
-	retval = fts_input_symlink(info);
-	if (retval < 0) {
-		logError(1, "%s ERROR: fts_ts_info is NULL\n", tag);
 	}
 
 	skip_5_1 = 1;
@@ -6411,7 +6330,7 @@ static int fts_probe(struct spi_device *client)
 	logError(0, "%s SET Device File Nodes: \n", tag);
 	/* sysfs stuff */
 	info->attrs.attrs = fts_attr_group;
-	error = sysfs_create_group(&info->input_dev->dev.kobj, &info->attrs);
+	error = sysfs_create_group(&client->dev.kobj, &info->attrs);
 	if (error) {
 		logError(1, "%s ERROR: Cannot create sysfs structure!\n", tag);
 		error = -ENODEV;
@@ -6423,6 +6342,10 @@ static int fts_probe(struct spi_device *client)
 	if (error < OK)
 		logError(1, "%s Error: can not create /proc file! \n", tag);
 	info->dbclick_count = 0;
+
+	tp_maker = kzalloc(20, GFP_KERNEL);
+	if (tp_maker == NULL)
+		logError(1, "%s fail to alloc vendor name memory\n", tag);
 
 	device_init_wakeup(&client->dev, 1);
 #ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE

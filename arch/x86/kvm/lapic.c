@@ -1287,7 +1287,7 @@ static void apic_timer_expired(struct kvm_lapic *apic)
 	kvm_set_pending_timer(vcpu);
 
 	if (swait_active(q))
-		swake_up(q);
+		swake_up_one(q);
 
 	if (apic_lvtt_tscdeadline(apic))
 		ktimer->expired_tscdeadline = ktimer->tscdeadline;

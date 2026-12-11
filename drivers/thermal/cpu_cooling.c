@@ -367,8 +367,7 @@ static int cpufreq_thermal_notifier(struct notifier_block *nb,
 	 * Similarly, if policy minimum set by the user is less than
 	 * the floor_frequency, then adjust the policy->min.
 	 */
-	if (policy->max > clipped_freq || policy->min < floor_freq)
-		cpufreq_verify_within_limits(policy, floor_freq, clipped_freq);
+	cpufreq_verify_within_limits(policy, floor_freq, clipped_freq);
 	mutex_unlock(&cooling_list_lock);
 
 	return NOTIFY_OK;
@@ -420,8 +419,6 @@ static int build_dyn_power_table(struct cpufreq_cooling_device *cpufreq_device,
 	if (!power_table)
 		return -ENOMEM;
 
-	rcu_read_lock();
-
 	for (freq = 0, i = 0;
 	     opp = dev_pm_opp_find_freq_ceil(dev, &freq), !IS_ERR(opp);
 	     freq++, i++) {
@@ -429,13 +426,13 @@ static int build_dyn_power_table(struct cpufreq_cooling_device *cpufreq_device,
 		u64 power;
 
 		if (i >= num_opps) {
-			rcu_read_unlock();
 			ret = -EAGAIN;
 			goto free_power_table;
 		}
 
 		freq_mhz = freq / 1000000;
 		voltage_mv = dev_pm_opp_get_voltage(opp) / 1000;
+		dev_pm_opp_put(opp);
 
 		/*
 		 * Do the multiplication with MHz and millivolt so as
@@ -450,8 +447,6 @@ static int build_dyn_power_table(struct cpufreq_cooling_device *cpufreq_device,
 		/* power is stored in mW */
 		power_table[i].power = power;
 	}
-
-	rcu_read_unlock();
 
 	if (i != num_opps) {
 		ret = PTR_ERR(opp);
@@ -556,13 +551,10 @@ static int get_static_power(struct cpufreq_cooling_device *cpufreq_device,
 		return 0;
 	}
 
-	rcu_read_lock();
-
 	opp = dev_pm_opp_find_freq_exact(cpufreq_device->cpu_dev, freq_hz,
 					 true);
 	voltage = dev_pm_opp_get_voltage(opp);
-
-	rcu_read_unlock();
+	dev_pm_opp_put(opp);
 
 	if (voltage == 0) {
 		dev_warn_ratelimited(cpufreq_device->cpu_dev,
@@ -722,7 +714,6 @@ static int cpufreq_set_cur_state(struct thermal_cooling_device *cdev,
 {
 	struct cpufreq_cooling_device *cpufreq_device = cdev->devdata;
 	unsigned int cpu = cpumask_any(&cpufreq_device->allowed_cpus);
-	struct cpumask policy_online_cpus;
 	unsigned int clip_freq;
 	unsigned long prev_state;
 	struct device *cpu_dev;
@@ -771,16 +762,9 @@ update_frequency:
 	 * can handle the CPU freq mitigation, if not, notify cpufreq
 	 * framework.
 	 */
-	if (cpufreq_device->plat_ops) {
-		if (cpufreq_device->plat_ops->ceil_limit)
-			cpufreq_device->plat_ops->ceil_limit(cpu,
-						clip_freq);
-	} else {
-		if (cpumask_and(&policy_online_cpus, cpu_online_mask,
-				cpufreq_device->policy->related_cpus))
-			cpufreq_update_policy(cpumask_first(
-						&policy_online_cpus));
-	}
+	get_online_cpus();
+	cpufreq_update_policy(cpufreq_device->policy->cpu);
+	put_online_cpus();
 
 	return 0;
 }
@@ -1173,7 +1157,7 @@ __cpufreq_cooling_register(struct device_node *np,
 	mutex_unlock(&cooling_list_lock);
 
 	/* Register the notifier for first cpufreq cooling device */
-	if (!cpufreq_dev_count++ && !cpufreq_dev->plat_ops)
+	if (!cpufreq_dev_count++)
 		cpufreq_register_notifier(&thermal_cpufreq_notifier_block,
 					  CPUFREQ_POLICY_NOTIFIER);
 	if (!cpuhp_registered) {
@@ -1357,8 +1341,7 @@ void cpufreq_cooling_unregister(struct thermal_cooling_device *cdev)
 	mutex_lock(&cooling_cpufreq_lock);
 	if (!--cpufreq_dev_count) {
 		unregister_pm_notifier(&cpufreq_cooling_pm_nb);
-		if (!cpufreq_dev->plat_ops)
-			cpufreq_unregister_notifier(
+		cpufreq_unregister_notifier(
 				&thermal_cpufreq_notifier_block,
 				CPUFREQ_POLICY_NOTIFIER);
 	}

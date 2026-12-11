@@ -28,6 +28,7 @@
 #include "hif_debug.h"
 #include "hif_napi.h"
 #include "qdf_module.h"
+#include <linux/sched/clock.h>
 
 #ifdef IPA_OFFLOAD
 #ifdef QCA_WIFI_3_0

@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2015-2020, Linux Foundation. All rights reserved.
+ * Copyright (C) 2019 XiaoMi, Inc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -782,9 +783,6 @@ static void ipa_data_path_enable(struct gsi_data_port *d_port)
 		usb_gsi_ep_op(d_port->out_ep, &d_port->out_request,
 				GSI_EP_OP_STORE_DBL_INFO);
 	}
-
-	usb_gsi_ep_op(d_port->in_ep, &d_port->in_request,
-				GSI_EP_OP_ENABLE_GSI);
 
 	usb_gsi_ep_op(d_port->in_ep, &d_port->in_request,
 				GSI_EP_OP_ENABLE_GSI);

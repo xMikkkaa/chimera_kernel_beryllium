@@ -15,6 +15,7 @@
 #define _VSERVICE_SERVICE_WAIT_H
 
 #include <linux/sched.h>
+#include <linux/sched/signal.h>
 #include <linux/wait.h>
 
 #include <vservices/service.h>

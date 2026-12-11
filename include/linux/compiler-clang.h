@@ -16,6 +16,9 @@
  */
 #define __UNIQUE_ID(prefix) __PASTE(__PASTE(__UNIQUE_ID_, prefix), __COUNTER__)
 
+/* objtool section annotation unused without STACK_VALIDATION. */
+#define __annotate_jump_table
+
 #undef __no_sanitize_address
 #define __no_sanitize_address __attribute__((no_sanitize("address")))
 
@@ -32,8 +35,6 @@
 
 #define __nocfi		__attribute__((no_sanitize("cfi")))
 #endif
-
-#define __noscs		__attribute__((no_sanitize("shadow-call-stack")))
 
 /* all clang versions usable with the kernel support KASAN ABI version 5 */
 #define KASAN_ABI_VERSION 5

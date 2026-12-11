@@ -2,6 +2,7 @@
 #define __ASM_TOPOLOGY_H
 
 #include <linux/cpumask.h>
+#include <linux/arch_topology.h>
 
 struct cpu_topology {
 	int thread_id;
@@ -35,17 +36,20 @@ int pcibus_to_node(struct pci_bus *bus);
 struct sched_domain;
 #ifdef CONFIG_CPU_FREQ
 #define arch_scale_freq_capacity cpufreq_scale_freq_capacity
-extern unsigned long cpufreq_scale_freq_capacity(struct sched_domain *sd, int cpu);
+extern unsigned long cpufreq_scale_freq_capacity(int cpu);
 #define arch_scale_max_freq_capacity cpufreq_scale_max_freq_capacity
 extern unsigned long cpufreq_scale_max_freq_capacity(struct sched_domain *sd, int cpu);
 #define arch_scale_min_freq_capacity cpufreq_scale_min_freq_capacity
 extern unsigned long cpufreq_scale_min_freq_capacity(struct sched_domain *sd, int cpu);
 #endif
-#define arch_scale_cpu_capacity scale_cpu_capacity
-extern unsigned long scale_cpu_capacity(struct sched_domain *sd, int cpu);
+#define arch_scale_cpu_capacity topology_get_cpu_scale
 
 #define arch_update_cpu_capacity update_cpu_power_capacity
 extern void update_cpu_power_capacity(int cpu);
+
+/* Replace task scheduler's default thermal pressure API */
+#define arch_scale_thermal_pressure topology_get_thermal_pressure
+#define arch_set_thermal_pressure   topology_set_thermal_pressure
 
 #include <asm-generic/topology.h>
 

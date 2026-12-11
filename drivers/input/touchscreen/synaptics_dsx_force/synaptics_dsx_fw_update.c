@@ -41,7 +41,6 @@
 #include <linux/platform_device.h>
 #include <linux/input/synaptics_dsx.h>
 #include "synaptics_dsx_core.h"
-#include <linux/hwinfo.h>
 #include <linux/proc_fs.h>
 #include <linux/uaccess.h>
 
@@ -2205,7 +2204,11 @@ static int fwu_read_f34_queries(void)
 	else
 		retval = fwu_read_f34_v5v6_queries();
 
-	update_hardware_info(TYPE_TP_MAKER, rmi4_data->lockdown_info[0] - 0x30);
+	tp_maker = kzalloc(20, GFP_KERNEL);
+	if (tp_maker == NULL)
+		dev_err(rmi4_data->pdev->dev.parent,
+			"%s fail to alloc vendor name memory\n", __func__);
+
 	return retval;
 }
 

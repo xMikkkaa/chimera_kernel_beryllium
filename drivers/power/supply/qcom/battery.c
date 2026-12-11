@@ -1,5 +1,5 @@
 /* Copyright (c) 2018,2019 The Linux Foundation. All rights reserved.
- * Copyright (C) 2018 XiaoMi, Inc.
+ * Copyright (C) 2019 XiaoMi, Inc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -1215,13 +1215,6 @@ static int pl_disable_vote_callback(struct votable *votable,
 						msecs_to_jiffies(5000));
 	}
 
-	/* notify parallel state change */
-	if (chip->pl_psy && (chip->pl_disable != pl_disable)
-				&& !chip->fcc_stepper_enable) {
-		power_supply_changed(chip->pl_psy);
-		chip->pl_disable = (bool)pl_disable;
-	}
-
 	pl_dbg(chip, PR_PARALLEL, "parallel charging %s\n",
 		   pl_disable ? "disabled" : "enabled");
 
@@ -1244,7 +1237,7 @@ static int pl_awake_vote_callback(struct votable *votable,
 	struct pl_data *chip = data;
 
 	if (awake)
-		__pm_wakeup_event(chip->pl_ws, 500);
+		__pm_stay_awake(chip->pl_ws);
 	else
 		__pm_relax(chip->pl_ws);
 

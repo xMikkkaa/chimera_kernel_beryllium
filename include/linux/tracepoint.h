@@ -31,13 +31,6 @@ struct trace_enum_map {
 	unsigned long		enum_value;
 };
 
-struct bpf_raw_event_map {
-	struct tracepoint       *tp;
- 	void                    *bpf_func;
- 	u32                     num_args;
- 	u32			writable_size;
-} __aligned(32);
-
 #define TRACEPOINT_DEFAULT_PRIO	10
 
 extern int
@@ -46,7 +39,17 @@ extern int
 tracepoint_probe_register_prio(struct tracepoint *tp, void *probe, void *data,
 			       int prio);
 extern int
+tracepoint_probe_register_prio_may_exist(struct tracepoint *tp, void *probe, void *data,
+					 int prio);
+extern int
 tracepoint_probe_unregister(struct tracepoint *tp, void *probe, void *data);
+static inline int
+tracepoint_probe_register_may_exist(struct tracepoint *tp, void *probe,
+				    void *data)
+{
+	return tracepoint_probe_register_prio_may_exist(tp, probe, data,
+							TRACEPOINT_DEFAULT_PRIO);
+}
 extern void
 for_each_kernel_tracepoint(void (*fct)(struct tracepoint *tp, void *priv),
 		void *priv);

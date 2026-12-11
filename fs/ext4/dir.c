@@ -26,6 +26,7 @@
 #include <linux/slab.h>
 #include "ext4.h"
 #include "xattr.h"
+#include <linux/sched/signal.h>
 
 static int ext4_dx_readdir(struct file *, struct dir_context *);
 
@@ -66,7 +67,6 @@ int __ext4_check_dir_entry(const char *function, unsigned int line,
 	const char *error_msg = NULL;
 	const int rlen = ext4_rec_len_from_disk(de->rec_len,
 						dir->i_sb->s_blocksize);
-	const unsigned int next_offset = offset + rlen;
 
 	if (unlikely(rlen < EXT4_DIR_REC_LEN(1)))
 		error_msg = "rec_len is smaller than minimal";
@@ -84,9 +84,6 @@ int __ext4_check_dir_entry(const char *function, unsigned int line,
 	else if (unlikely(le32_to_cpu(de->inode) >
 			le32_to_cpu(EXT4_SB(dir->i_sb)->s_es->s_inodes_count)))
 		error_msg = "inode out of bounds";
-	else if (unlikely(next_offset == size && de->name_len == 1 &&
-			  de->name[0] == '.'))
-		error_msg = "'.' directory cannot be the last in data block";
 	else
 		return 0;
 
@@ -417,7 +414,7 @@ static struct dir_private_info *ext4_htree_create_dir_info(struct file *filp,
 {
 	struct dir_private_info *p;
 
-	p = kzalloc(sizeof(struct dir_private_info), GFP_KERNEL);
+	p = kzalloc(sizeof(*p), GFP_KERNEL);
 	if (!p)
 		return NULL;
 	p->curr_hash = pos2maj_hash(filp, pos);

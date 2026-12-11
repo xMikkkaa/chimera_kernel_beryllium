@@ -54,7 +54,7 @@ config KPROBES
 
 config JUMP_LABEL
        bool "Optimize very unlikely/likely branches"
-       depends on HAVE_ARCH_JUMP_LABEL && !LTO_GCC
+       depends on HAVE_ARCH_JUMP_LABEL
        help
          This option enables a transparent branch optimization that
 	 makes certain almost-always-true or almost-always-false branch
@@ -190,6 +190,9 @@ config HAVE_OPTPROBES
 config HAVE_KPROBES_ON_FTRACE
 	bool
 
+config HAVE_FUNCTION_ERROR_INJECTION
+	bool
+
 config HAVE_NMI
 	bool
 
@@ -238,13 +241,24 @@ config FORTIFY_COMPILE_CHECK
 	  of fortify source. Selecting this option will not enforce compile
 	  time size check for string functions.
 
-# Select if arch init_task initializer is different to init/init_task.c
-config ARCH_INIT_TASK
+# Select if arch init_task must go in the __init_task_data section
+config ARCH_TASK_STRUCT_ON_STACK
        bool
 
 # Select if arch has its private alloc_task_struct() function
 config ARCH_TASK_STRUCT_ALLOCATOR
 	bool
+
+config HAVE_ARCH_THREAD_STRUCT_WHITELIST
+	bool
+	depends on !ARCH_TASK_STRUCT_ALLOCATOR
+	help
+	  An architecture should select this to provide hardened usercopy
+	  knowledge about what region of the thread_struct should be
+	  whitelisted for copying to userspace. Normally this is only the
+	  FPU registers. Specifically, arch_thread_struct_whitelist()
+	  should be implemented. Without this, the entire thread_struct
+	  field in task_struct will be left whitelisted.
 
 # Select if arch has its private alloc_thread_stack() function
 config ARCH_THREAD_STACK_ALLOCATOR
@@ -261,6 +275,13 @@ config HAVE_REGS_AND_STACK_ACCESS_API
 	  the API needed to access registers and stack entries from pt_regs,
 	  declared in asm/ptrace.h
 	  For example the kprobes-based event tracer needs this API.
+
+config HAVE_RSEQ
+	bool
+	depends on HAVE_REGS_AND_STACK_ACCESS_API
+	help
+	  This symbol should be selected by an architecture if it
+	  supports an implementation of restartable sequences.
 
 config HAVE_CLK
 	bool
@@ -578,37 +599,6 @@ config CFI_CLANG_SHADOW
 	  If you select this option, the kernel builds a fast look-up table of
 	  CFI check functions in loaded modules to reduce overhead.
 
-config ARCH_SUPPORTS_SHADOW_CALL_STACK
-	bool
-	help
-	  An architecture should select this if it supports clang's Shadow
-	  Call Stack, has asm/scs.h, and implements runtime support for shadow
-	  stack switching.
-
-choice
-	prompt "Return-oriented programming (ROP) protection"
-	default ROP_PROTECTION_NONE
-	help
-	  This option controls kernel protections against return-oriented
-	  programming (ROP) attacks, which involve overwriting function return
-	  addresses.
-
-config ROP_PROTECTION_NONE
-	bool "None"
-
-config SHADOW_CALL_STACK
-	bool "clang Shadow Call Stack (EXPERIMENTAL)"
-	depends on ARCH_SUPPORTS_SHADOW_CALL_STACK
-	help
-	  This option enables clang's Shadow Call Stack, which uses a shadow
-	  stack to protect function return addresses from being overwritten by
-	  an attacker. More information can be found from clang's
-	  documentation:
-
-	    https://clang.llvm.org/docs/ShadowCallStack.html
-
-endchoice
-
 config HAVE_ARCH_WITHIN_STACK_FRAMES
 	bool
 	help
@@ -630,6 +620,9 @@ config HAVE_CONTEXT_TRACKING
 	  irq exit still need to be protected.
 
 config HAVE_VIRT_CPU_ACCOUNTING
+	bool
+
+config ARCH_HAS_SCALED_CPUTIME
 	bool
 
 config HAVE_VIRT_CPU_ACCOUNTING_GEN
@@ -888,6 +881,27 @@ config VMAP_STACK
 	  This is presently incompatible with KASAN because KASAN expects
 	  the stack to map directly to the KASAN shadow map using a formula
 	  that is incorrect if the stack is in vmalloc space.
+
+config ARCH_HAS_REFCOUNT
+	bool
+	help
+	  An architecture selects this when it has implemented refcount_t
+	  using open coded assembly primitives that provide an optimized
+	  refcount_t implementation, possibly at the expense of some full
+	  refcount state checks of CONFIG_REFCOUNT_FULL=y.
+
+	  The refcount overflow check behavior, however, must be retained.
+	  Catching overflows is the primary security concern for protecting
+	  against bugs in reference counts.
+
+config REFCOUNT_FULL
+	bool "Perform full reference count validation at the expense of speed"
+	help
+	  Enabling this switches the refcounting infrastructure from a fast
+	  unchecked atomic_t implementation to a fully state checked
+	  implementation, which can be (slightly) slower but provides protections
+	  against various use-after-free conditions that can be used in
+	  security flaw exploits.
 
 # Select if the architecture has support for applying RELR relocations.
 config ARCH_HAS_RELR

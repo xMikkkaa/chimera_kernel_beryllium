@@ -15,6 +15,16 @@ menuconfig THERMAL
 
 if THERMAL
 
+config THERMAL_DUMMY
+	bool "Fake thermal readings and ignore cooling requests"
+	depends on THERMAL
+	default n
+	help
+	  Thermal zones report a fixed 25 C to userspace, trip handling is
+	  skipped and cooling device writes are dropped, so no mitigation is
+	  ever applied. The extreme-performance variant; leave it off for the
+	  normal build.
+
 config THERMAL_HWMON
 	bool
 	prompt "Expose thermal sensors as hwmon device"

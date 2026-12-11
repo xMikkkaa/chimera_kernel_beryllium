@@ -24,10 +24,6 @@
 #include <linux/filter.h>
 #include <linux/compiler.h>
 
-#ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
-#include <linux/susfs_def.h>
-#endif // #ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
-
 /*
  * These will be re-linked against their real values
  * during the second link stage.
@@ -162,7 +158,7 @@ static unsigned long kallsyms_sym_address(int idx)
 }
 
 /* Lookup the address for this symbol. Returns 0 if not found. */
-__visible unsigned long kallsyms_lookup_name(const char *name)
+unsigned long kallsyms_lookup_name(const char *name)
 {
 	char namebuf[KSYM_NAME_LEN];
 	unsigned long i;
@@ -264,6 +260,7 @@ int kallsyms_lookup_size_offset(unsigned long addr, unsigned long *symbolsize,
 				unsigned long *offset)
 {
 	char namebuf[KSYM_NAME_LEN];
+
 	if (is_ksym_addr(addr))
 		return !!get_symbol_pos(addr, symbolsize, offset);
 	return !!module_address_lookup(addr, symbolsize, offset, NULL, namebuf) ||
@@ -505,7 +502,7 @@ static int get_ksymbol_mod(struct kallsym_iter *iter)
 
 static int get_ksymbol_bpf(struct kallsym_iter *iter)
 {
-	strlcpy(iter->module_name, "bpf", MODULE_NAME_LEN);
+	iter->module_name[0] = '\0';
 	iter->exported = 0;
 	return bpf_get_kallsym(iter->pos - iter->pos_mod_end,
 			       &iter->value, &iter->type,
@@ -607,67 +604,8 @@ static int s_show(struct seq_file *m, void *p)
 		seq_printf(m, "%pK %c %s\t[%s]\n", (void *)iter->value,
 			   type, iter->name, iter->module_name);
 	} else
-#ifndef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
 		seq_printf(m, "%pK %c %s\n", (void *)iter->value,
 			   iter->type, iter->name);
-#else
-	{
-		/* First-char dispatch: skip the prefix chain for the vast
-		 * majority of symbols that cannot match any of them. */
-		const char *sym_name = iter->name;
-		bool hide_symbol = false;
-
-		if (likely(sym_name)) {
-			switch (sym_name[0]) {
-			case 'k':
-				hide_symbol = susfs_starts_with(sym_name, "ksu_") ||
-					susfs_starts_with(sym_name, "ksud") ||
-					susfs_starts_with(sym_name, "kernelsu");
-				break;
-			case '_':
-				hide_symbol = susfs_starts_with(sym_name, "__ksu_") ||
-					susfs_starts_with(sym_name, "__initcall__kmod_kernelsu");
-				break;
-			case 's':
-				hide_symbol = susfs_starts_with(sym_name, "susfs_") ||
-					susfs_starts_with(sym_name, "setup_selinux") ||
-					susfs_starts_with(sym_name, "setenforce");
-				break;
-			case 'i':
-				hide_symbol = susfs_starts_with(sym_name, "is_ksu_") ||
-					susfs_starts_with(sym_name, "is_manager_") ||
-					susfs_starts_with(sym_name, "is_zygote");
-				break;
-			case 'e':
-				hide_symbol = susfs_starts_with(sym_name, "escape_to_");
-				break;
-			case 't':
-				hide_symbol = susfs_starts_with(sym_name, "track_throne") ||
-					susfs_starts_with(sym_name, "try_umount");
-				break;
-			case 'o':
-				hide_symbol = susfs_starts_with(sym_name, "on_post_fs_data");
-				break;
-			case 'a':
-				hide_symbol = susfs_starts_with(sym_name, "apply_kernelsu");
-				break;
-			case 'h':
-				hide_symbol = susfs_starts_with(sym_name, "handle_sepolicy");
-				break;
-			case 'g':
-				hide_symbol = susfs_starts_with(sym_name, "getenforce");
-				break;
-			default:
-				break;
-			}
-		}
-		if (unlikely(hide_symbol)) {
-			return 0;
-		}
-		seq_printf(m, "%pK %c %s\n", (void *)iter->value,
-			   iter->type, iter->name);
-	}
-#endif
 	return 0;
 }
 

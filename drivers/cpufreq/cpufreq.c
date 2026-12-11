@@ -32,15 +32,13 @@
 #include <linux/tick.h>
 #ifdef CONFIG_SMP
 #include <linux/sched.h>
+#include <linux/sched/topology.h>
 #endif
 #include <linux/sched/sysctl.h>
+
 #include <trace/events/power.h>
-#include <linux/moduleparam.h>
 
 static LIST_HEAD(cpufreq_policy_list);
-
-static int userspace_boost_enable = 0;
-module_param(userspace_boost_enable, int, 0644);
 
 static inline bool policy_is_inactive(struct cpufreq_policy *policy)
 {
@@ -330,7 +328,7 @@ static void adjust_jiffies(unsigned long val, struct cpufreq_freqs *ci)
  *               FREQUENCY INVARIANT CPU CAPACITY                    *
  *********************************************************************/
 
-static DEFINE_PER_CPU(unsigned long, freq_scale) = SCHED_CAPACITY_SCALE;
+static DEFINE_PER_CPU(unsigned long, cpufreq_freq_scale) = SCHED_CAPACITY_SCALE;
 static DEFINE_PER_CPU(unsigned long, max_freq_cpu);
 static DEFINE_PER_CPU(unsigned long, max_freq_scale) = SCHED_CAPACITY_SCALE;
 static DEFINE_PER_CPU(unsigned long, min_freq_scale);
@@ -343,7 +341,7 @@ scale_freq_capacity(const cpumask_t *cpus, unsigned long cur_freq,
 	int cpu;
 
 	for_each_cpu(cpu, cpus) {
-		per_cpu(freq_scale, cpu) = scale;
+		per_cpu(cpufreq_freq_scale, cpu) = scale;
 		per_cpu(max_freq_cpu, cpu) = max_freq;
 	}
 
@@ -351,9 +349,9 @@ scale_freq_capacity(const cpumask_t *cpus, unsigned long cur_freq,
 		 cpumask_pr_args(cpus), cur_freq, max_freq, scale);
 }
 
-unsigned long cpufreq_scale_freq_capacity(struct sched_domain *sd, int cpu)
+unsigned long cpufreq_scale_freq_capacity(int cpu)
 {
-	return per_cpu(freq_scale, cpu);
+	return per_cpu(cpufreq_freq_scale, cpu);
 }
 
 static void
@@ -645,6 +643,21 @@ unsigned int cpufreq_driver_resolve_freq(struct cpufreq_policy *policy,
 }
 EXPORT_SYMBOL_GPL(cpufreq_driver_resolve_freq);
 
+unsigned int cpufreq_policy_transition_delay_us(struct cpufreq_policy *policy)
+{
+	unsigned int latency;
+
+	if (policy->transition_delay_us)
+		return policy->transition_delay_us;
+
+	latency = policy->cpuinfo.transition_latency / NSEC_PER_USEC;
+	if (latency)
+		return latency * LATENCY_MULTIPLIER;
+
+	return LATENCY_MULTIPLIER;
+}
+EXPORT_SYMBOL_GPL(cpufreq_policy_transition_delay_us);
+
 /*********************************************************************
  *                          SYSFS INTERFACE                          *
  *********************************************************************/
@@ -756,14 +769,9 @@ unsigned int cpuinfo_max_freq_cached;
 
 static bool should_use_cached_freq(int cpu)
 {
-	/* This is a safe check. may not be needed */
 	if (!cpuinfo_max_freq_cached)
 		return false;
 
-	/*
-	 * perfd already configure sched_lib_mask_force to
-	 * 0xf0 from user space. so re-using it.
-	 */
 	if (!(BIT(cpu) & sched_lib_mask_force))
 		return false;
 
@@ -805,10 +813,6 @@ static ssize_t store_##file_name					\
 {									\
 	int ret, temp;							\
 	struct cpufreq_policy new_policy;				\
-									\
-	if(!userspace_boost_enable)				\
-		if (&policy->object == &policy->min)				\
-			return count;						\
 									\
 	memcpy(&new_policy, policy, sizeof(*policy));			\
 	new_policy.min = policy->user_policy.min;			\
@@ -1844,6 +1848,18 @@ void cpufreq_resume(void)
 }
 
 /**
+ * cpufreq_driver_test_flags - Test cpufreq driver's flags against given ones.
+ * @flags: Flags to test against the current cpufreq driver's flags.
+ *
+ * Assumes that the driver is there, so callers must ensure that this is the
+ * case.
+ */
+bool cpufreq_driver_test_flags(u16 flags)
+{
+	return !!(cpufreq_driver->flags & flags);
+}
+
+/**
  *	cpufreq_get_current_driver - return current driver's name
  *
  *	Return the name string of the currently loaded cpufreq driver
@@ -1998,9 +2014,10 @@ EXPORT_SYMBOL(cpufreq_unregister_notifier);
  * twice in parallel for the same policy and that it will never be called in
  * parallel with either ->target() or ->target_index() for the same policy.
  *
- * If CPUFREQ_ENTRY_INVALID is returned by the driver's ->fast_switch()
- * callback to indicate an error condition, the hardware configuration must be
- * preserved.
+ * Returns the actual frequency set for the CPU.
+ *
+ * If 0 is returned by the driver's ->fast_switch() callback to indicate an
+ * error condition, the hardware configuration must be preserved.
  */
 unsigned int cpufreq_driver_fast_switch(struct cpufreq_policy *policy,
 					unsigned int target_freq)
@@ -2114,6 +2131,16 @@ int __cpufreq_driver_target(struct cpufreq_policy *policy,
 
 	pr_debug("target for CPU %u: %u kHz, relation %u, requested %u kHz\n",
 		 policy->cpu, target_freq, relation, old_target_freq);
+
+	/*
+	 * This might look like a redundant call as we are checking it again
+	 * after finding index. But it is left intentionally for cases where
+	 * exactly same freq is called again and so we can save on few function
+	 * calls.
+	 */
+	if (target_freq == policy->cur &&
+	    !(cpufreq_driver->flags & CPUFREQ_NEED_UPDATE_LIMITS))
+		return 0;
 
 	/* Save last value to restore later on errors */
 	policy->restore_freq = policy->cur;

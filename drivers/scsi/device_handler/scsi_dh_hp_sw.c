@@ -109,7 +109,7 @@ static int hp_sw_tur(struct scsi_device *sdev, struct hp_sw_dh_data *h)
 	int ret;
 
 retry:
-	req = blk_get_request(sdev->request_queue, WRITE, GFP_NOIO);
+	req = blk_get_request(sdev->request_queue, WRITE, 0);
 	if (IS_ERR(req))
 		return SCSI_DH_RES_TEMP_UNAVAIL;
 
@@ -123,7 +123,8 @@ retry:
 	memset(req->sense, 0, SCSI_SENSE_BUFFERSIZE);
 	req->sense_len = 0;
 
-	ret = blk_execute_rq(req->q, NULL, req, 1);
+	blk_execute_rq(req->q, NULL, req, 1);
+	ret = req->errors ? -EIO : 0;
 	if (ret == -EIO) {
 		if (req->sense_len > 0) {
 			ret = tur_done(sdev, h->sense);
@@ -239,7 +240,7 @@ static int hp_sw_start_stop(struct hp_sw_dh_data *h)
 {
 	struct request *req;
 
-	req = blk_get_request(h->sdev->request_queue, WRITE, GFP_ATOMIC);
+	req = blk_get_request(h->sdev->request_queue, WRITE, BLK_MQ_REQ_NOWAIT);
 	if (IS_ERR(req))
 		return SCSI_DH_RES_TEMP_UNAVAIL;
 
@@ -266,7 +267,7 @@ static int hp_sw_prep_fn(struct scsi_device *sdev, struct request *req)
 
 	if (h->path_state != HP_SW_PATH_ACTIVE) {
 		ret = BLKPREP_KILL;
-		req->cmd_flags |= REQ_QUIET;
+		req->rq_flags |= RQF_QUIET;
 	}
 	return ret;
 

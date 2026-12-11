@@ -38,7 +38,6 @@
 #ifdef CONFIG_DRM
 #include <drm/drm_notifier.h>
 #endif
-#include <linux/cpu.h>
 
 #ifdef KERNEL_ABOVE_2_6_38
 #include <linux/input/mt.h>
@@ -2470,13 +2469,11 @@ static int fts_interrupt_install(struct fts_ts_info *info)
 #else
 	log_debug("%s Interrupt Mode\n", tag);
 
-	if (request_irq(info->client->irq, fts_interrupt_handler, IRQ_FLAGS, info->client->name, info)) {
+	if (request_irq(info->client->irq, fts_interrupt_handler, info->bdata->irq_flags, info->client->name, info)) {
 		log_error("%s Request irq failed\n", tag);
 		kfree(info->event_dispatch_table);
 		error = -EBUSY;
 	}
-	else
-		irq_set_affinity(info->client->irq, cpu_perf_mask);
 
 #endif
 	return error;
@@ -2725,7 +2722,6 @@ static int fts_drm_state_chg_callback(struct notifier_block *nb, unsigned long v
 				break;
 
 			log_error("%s %s: DRM_BLANK_POWERDOWN\n", tag, __func__);
-			irq_set_affinity(info->client->irq, cpumask_of(0));
 			queue_work(info->event_wq, &info->suspend_work);
 			break;
 
@@ -2734,7 +2730,6 @@ static int fts_drm_state_chg_callback(struct notifier_block *nb, unsigned long v
 				break;
 
 			log_error("%s %s: DRM_BLANK_UNBLANK\n", tag, __func__);
-			irq_set_affinity(info->client->irq, cpu_perf_mask);
 			queue_work(info->event_wq, &info->resume_work);
 			break;
 
@@ -2987,6 +2982,12 @@ static int parse_dt(struct device *dev, struct fts_i2c_platform_data *bdata)
 	} else {
 		bdata->reset_gpio = GPIO_NOT_DEFINED;
 	}
+
+	retval = of_property_read_u32(np, "fts,irq-flags", &temp_val);
+	if (retval < 0)
+		return retval;
+	else
+		bdata->irq_flags = temp_val;
 
 	retval = of_property_read_u32(np, "fts,config-array-size", (u32 *)&bdata->config_array_size);
 
@@ -3525,6 +3526,7 @@ static int fts_probe(struct i2c_client *client, const struct i2c_device_id *idp)
 #ifdef PHONE_KEY
 	int i = 0;
 #endif
+	u8 *tp_maker;
 	openChannel(client);
 
 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C)) {
@@ -3706,8 +3708,6 @@ static int fts_probe(struct i2c_client *client, const struct i2c_device_id *idp)
 		goto ProbeErrorExit_7;
 	}
 
-	update_hardware_info(TYPE_TOUCH, 4);
-
 	error = fts_get_lockdown_info(info->lockdown_info);
 
 	if (error < OK)
@@ -3716,8 +3716,11 @@ static int fts_probe(struct i2c_client *client, const struct i2c_device_id *idp)
 		log_error("%s Lockdown:0x%02x,0x%02x,0x%02x,0x%02x,0x%02x,0x%02x,0x%02x,0x%02x\n", tag,
 				info->lockdown_info[0], info->lockdown_info[1], info->lockdown_info[2], info->lockdown_info[3],
 				info->lockdown_info[4], info->lockdown_info[5], info->lockdown_info[6], info->lockdown_info[7]);
-		update_hardware_info(TYPE_TP_MAKER, info->lockdown_info[0] - 0x30);
 	}
+
+	tp_maker = kzalloc(20, GFP_KERNEL);
+	if (tp_maker == NULL)
+		log_error("%s fail to alloc vendor name memory\n", tag);
 
 	dev_set_drvdata(&client->dev, info);
 	device_init_wakeup(&client->dev, 1);

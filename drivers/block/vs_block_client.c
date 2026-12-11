@@ -38,6 +38,7 @@
 #include <vservices/service.h>
 #include <vservices/session.h>
 #include <vservices/wait.h>
+#include <linux/sched/signal.h>
 
 /*
  * BLK_DEF_MAX_SECTORS was replaced with the hard-coded number 1024 in 3.19,
@@ -431,7 +432,7 @@ vs_block_client_make_request(struct request_queue *q, struct bio *bio)
 	}
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 3, 0)
-	blk_queue_split(q, &bio, q->bio_split);
+	blk_queue_split(q, &bio);
 #endif
 
 	if (!vs_state_lock_safe(&client->client)) {
@@ -460,7 +461,7 @@ fail_lock_client:
 fail_get_client:
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 3, 0)
 	if (err < 0) {
-		bio->bi_error = err;
+		bio->bi_status = errno_to_blk_status(err);
 		bio_endio(bio);
 	}
 #else
@@ -815,7 +816,7 @@ static int vs_block_client_ack_read(struct vs_client_block_state *state,
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 3, 0)
 	if (err < 0)
-		bio->bi_error = err;
+		bio->bi_status = errno_to_blk_status(err);
 	bio_endio(bio);
 #else
 	bio_endio(bio, err);
@@ -896,7 +897,7 @@ static int vs_block_client_nack_io(struct vs_client_block_state *state,
 		return -EPROTO;
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 3, 0)
-	bio->bi_error = block_client_vs_to_linux_error(err);
+	bio->bi_status = errno_to_blk_status(block_client_vs_to_linux_error(err));
 	bio_endio(bio);
 #else
 	bio_endio(bio, block_client_vs_to_linux_error(err));

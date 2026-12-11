@@ -37,6 +37,7 @@
 #include <linux/compat.h>
 #include <linux/pm_runtime.h>
 #include <linux/ioprio.h>
+#include <linux/sched/debug.h>
 #include <linux/idr.h>
 
 #include <linux/mmc/ioctl.h>
@@ -1932,12 +1933,14 @@ static int mmc_blk_cmdq_issue_discard_rq(struct mmc_queue *mq,
 
 	cmdq_req = mmc_blk_cmdq_prep_discard_req(mq, req);
 	if (card->quirks & MMC_QUIRK_INAND_CMD38) {
-		err = mmc_switch(card, EXT_CSD_CMD_SET_NORMAL,
-				 INAND_CMD38_ARG_EXT_CSD,
-				 arg == MMC_TRIM_ARG ?
-				 INAND_CMD38_ARG_TRIM :
-				 INAND_CMD38_ARG_ERASE,
-				 card->ext_csd.generic_cmd6_time);
+		__mmc_switch_cmdq_mode(cmdq_req->mrq.cmd,
+				EXT_CSD_CMD_SET_NORMAL,
+				INAND_CMD38_ARG_EXT_CSD,
+				arg == MMC_TRIM_ARG ?
+				INAND_CMD38_ARG_TRIM :
+				INAND_CMD38_ARG_ERASE,
+				0, true, false);
+		err = mmc_cmdq_wait_for_dcmd(card->host, cmdq_req);
 		if (err)
 			goto clear_dcmd;
 	}
@@ -1990,7 +1993,7 @@ retry:
 				 arg == MMC_TRIM_ARG ?
 				 INAND_CMD38_ARG_TRIM :
 				 INAND_CMD38_ARG_ERASE,
-				 0);
+				 card->ext_csd.generic_cmd6_time);
 		if (err)
 			goto out;
 	}
@@ -2672,7 +2675,7 @@ static int get_packed_trigger(int potential, struct mmc_card *card,
 	 * by this read, therefore we aim for less packing, hence the trigger
 	 * gets increased
 	 */
-	if (req && (req->cmd_flags & REQ_URGENT) && (rq_data_dir(req) == READ))
+	if (req && (req->rq_flags & RQF_URGENT) && (rq_data_dir(req) == READ))
 		trigger += PCKD_TRGR_URGENT_PENALTY;
 
 	return trigger;
@@ -3565,16 +3568,16 @@ static enum blk_eh_timer_return mmc_blk_cmdq_req_timed_out(struct request *req)
 			set_bit(CMDQ_STATE_REQ_TIMED_OUT,
 					&ctx_info->curr_state);
 			complete(&mrq->completion);
-			return BLK_EH_NOT_HANDLED;
+			return BLK_EH_DONE;
 		}
 	}
 
 	if (test_bit(CMDQ_STATE_REQ_TIMED_OUT, &ctx_info->curr_state) ||
 		test_bit(CMDQ_STATE_ERR, &ctx_info->curr_state))
-		return BLK_EH_NOT_HANDLED;
+		return BLK_EH_DONE;
 
 	set_bit(CMDQ_STATE_REQ_TIMED_OUT, &ctx_info->curr_state);
-	return BLK_EH_HANDLED;
+	return BLK_EH_DONE;
 }
 
 /*
@@ -3995,7 +3998,7 @@ static int mmc_blk_issue_rw_rq(struct mmc_queue *mq, struct request *rqc)
 		mmc_blk_abort_packed_req(mq_rq);
 	} else {
 		if (mmc_card_removed(card))
-			req->cmd_flags |= REQ_QUIET;
+			req->rq_flags |= RQF_QUIET;
 		while (ret)
 			ret = blk_end_request(req, -EIO,
 					blk_rq_cur_bytes(req));
@@ -4004,7 +4007,7 @@ static int mmc_blk_issue_rw_rq(struct mmc_queue *mq, struct request *rqc)
  start_new_req:
 	if (rqc) {
 		if (mmc_card_removed(card)) {
-			rqc->cmd_flags |= REQ_QUIET;
+			rqc->rq_flags |= RQF_QUIET;
 			blk_end_request_all(rqc, -EIO);
 		} else {
 			/*

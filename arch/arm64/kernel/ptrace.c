@@ -22,7 +22,8 @@
 #include <linux/audit.h>
 #include <linux/compat.h>
 #include <linux/kernel.h>
-#include <linux/sched.h>
+#include <linux/sched/signal.h>
+#include <linux/sched/task_stack.h>
 #include <linux/mm.h>
 #include <linux/smp.h>
 #include <linux/ptrace.h>
@@ -184,6 +185,7 @@ static void ptrace_hbptriggered(struct perf_event *bp,
 	};
 
 #ifdef CONFIG_COMPAT
+	int si_errno = 0;
 	int i;
 
 	if (!is_compat_task())
@@ -191,18 +193,19 @@ static void ptrace_hbptriggered(struct perf_event *bp,
 
 	for (i = 0; i < ARM_MAX_BRP; ++i) {
 		if (current->thread.debug.hbp_break[i] == bp) {
-			info.si_errno = (i << 1) + 1;
+			si_errno = (i << 1) + 1;
 			break;
 		}
 	}
 
 	for (i = 0; i < ARM_MAX_WRP; ++i) {
 		if (current->thread.debug.hbp_watch[i] == bp) {
-			info.si_errno = -((i << 1) + 1);
+			si_errno = -((i << 1) + 1);
 			break;
 		}
 	}
 
+	force_sig_ptrace_errno_trap(si_errno, (void __user *)bkpt->trigger);
 send_sig:
 #endif
 	force_sig_info(SIGTRAP, &info, current);

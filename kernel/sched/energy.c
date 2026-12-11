@@ -30,6 +30,7 @@
 #include <linux/platform_device.h>
 
 #include "sched.h"
+#include "walt/walt.h"
 
 struct sched_group_energy *sge_array[NR_CPUS][NR_SD_LEVELS];
 
@@ -301,7 +302,6 @@ static int sched_energy_probe(struct platform_device *pdev)
 		walt_sched_energy_populated_callback();
 	}
 
-	walt_map_freq_to_load();
 
 	dev_info(&pdev->dev, "Sched-energy-costs capacity updated\n");
 	return 0;

@@ -19,6 +19,15 @@
 #include <asm/pgalloc.h>
 #include <asm/tlbflush.h>
 
+/*
+ * Blindly accessing user memory from NMI context can be dangerous
+ * if we're in the middle of switching the current user task or switching
+ * the loaded mm.
+ */
+#ifndef nmi_uaccess_okay
+# define nmi_uaccess_okay() true
+#endif
+
 #ifdef CONFIG_HAVE_RCU_TABLE_FREE
 /*
  * Semi RCU freeing of the page directories.
@@ -164,6 +173,17 @@ static inline void tlb_remove_page_size(struct mmu_gather *tlb,
 		__tlb_adjust_range(tlb, tlb->addr);
 		__tlb_remove_page_size(tlb, page, page_size);
 	}
+}
+
+static inline void tlb_change_page_size(struct mmu_gather *tlb,
+						     unsigned int page_size)
+{
+	if (tlb->page_size && tlb->page_size != page_size) {
+		if (!tlb->fullmm)
+			tlb_flush_mmu(tlb);
+	}
+
+	tlb->page_size = page_size;
 }
 
 static bool __tlb_remove_page(struct mmu_gather *tlb, struct page *page)

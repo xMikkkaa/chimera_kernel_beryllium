@@ -1164,8 +1164,9 @@ static int rradc_get_dt_data(struct rradc_chip *chip, struct device_node *node)
 		chip->pmic_fab_id = get_revid_data(chip->revid_dev_node);
 		if (IS_ERR(chip->pmic_fab_id)) {
 			rc = PTR_ERR(chip->pmic_fab_id);
-			if (rc != -EPROBE_DEFER)
-				pr_err("Unable to get pmic_revid rc=%d\n", rc);
+			if (rc == -EINVAL)
+				return -EPROBE_DEFER;
+			pr_err("Unable to get pmic_revid rc=%d\n", rc);
 			return rc;
 		}
 

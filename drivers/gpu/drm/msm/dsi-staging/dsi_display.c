@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (C) 2018-2019 XiaoMi, Inc.
+ * Copyright (C) 2019 XiaoMi, Inc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -165,8 +165,8 @@ int dsi_display_set_backlight(void *display, u32 bl_lvl)
 	drm_dev = dsi_display->drm_dev;
 
 	if (!dsi_panel_initialized(panel)) {
-		pr_debug("[%s] set backlight before panel initialized, caching value: %d\n",
-				dsi_display->name, bl_lvl);
+		pr_info("[%s] set backlight before panel initialized, caching value: %d\n",
+		dsi_display->name, bl_lvl);
 		return -EINVAL;
 	}
 
@@ -892,7 +892,7 @@ int dsi_display_read_panel(struct dsi_panel *panel, struct dsi_read_config *read
 		goto exit;
 	}
 
-	for (i = 0; i < read_config->cmds_rlen; i++)
+	for (i = 0; i < read_config->cmds_rlen; i++) //debug
 		pr_info("0x%x ", read_config->rbuf[i]);
 	pr_info("\n");
 
@@ -1187,7 +1187,6 @@ int dsi_display_set_power(struct drm_connector *connector,
 	struct drm_notify_data g_notify_data;
 	int rc = 0;
 	int event = 0;
-
 	if (!display || !display->panel) {
 		pr_err("invalid display/panel\n");
 		return -EINVAL;
@@ -5319,7 +5318,9 @@ int dsi_display_dev_probe(struct platform_device *pdev)
 				secondary_active_node = NULL;
 				pr_debug("removed the existing comp ops\n");
 			}
+
 			display->is_active = true;
+
 			dsi_display_parse_cmdline_topology(display,
 					DSI_SECONDARY);
 			secondary_np = pdev->dev.of_node;
@@ -5382,6 +5383,10 @@ int dsi_display_dev_remove(struct platform_device *pdev)
 	}
 
 	display = platform_get_drvdata(pdev);
+	if (!display) {
+		pr_err("invalid display\n");
+		return -EINVAL;
+	}
 
 	(void)_dsi_display_dev_deinit(display);
 
@@ -6510,7 +6515,8 @@ int dsi_display_prepare(struct dsi_display *display)
 	if (mode->dsi_mode_flags & DSI_MODE_FLAG_DMS) {
 		if (display->is_cont_splash_enabled) {
 			pr_err("DMS is not supposed to be set on first frame\n");
-			return -EINVAL;
+			rc = -EINVAL;
+			goto error;
 		}
 		/* update dsi ctrl for new mode */
 		rc = dsi_display_pre_switch(display);

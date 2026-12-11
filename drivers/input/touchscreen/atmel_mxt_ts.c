@@ -26,7 +26,6 @@
 #include <linux/gpio.h>
 #include <linux/string.h>
 #include <linux/of_gpio.h>
-#include <linux/hwinfo.h>
 #include <linux/power_supply.h>
 #include <linux/notifier.h>
 #include <linux/fb.h>
@@ -2376,7 +2375,7 @@ static const char *mxt_get_config(struct mxt_data *data, bool is_default)
 	}
 
 	for (i = 0; i < pdata->config_array_size; i++) {
-		if (data->info.family_id == pdata->config_array[i].family_id &&
+		if (data->info.family_id== pdata->config_array[i].family_id &&
 			data->info.variant_id == pdata->config_array[i].variant_id &&
 			data->info.version == pdata->config_array[i].version &&
 			data->info.build == pdata->config_array[i].build &&
@@ -2547,6 +2546,7 @@ static int mxt_check_reg_init(struct mxt_data *data)
 	int ret = 0;
 	const char *config_name = NULL;
 	bool is_recheck = false, use_default_cfg = false;
+	u8 *tp_maker = NULL;
 
 	if (data->firmware_updated)
 		use_default_cfg = true;
@@ -2621,7 +2621,10 @@ start:
 		}
 	}
 
-	update_hardware_info(TYPE_TP_MAKER, data->panel_id - 0x31);
+	tp_maker = kzalloc(20, GFP_KERNEL);
+	if (tp_maker == NULL)
+		dev_err(dev, "fail to alloc vendor name memory\n");
+
 	config_name = mxt_get_config(data, use_default_cfg);
 
 	if (data->config_info[0] >= 0x65) {
@@ -2970,18 +2973,6 @@ static int mxt_configure_regulator(struct mxt_data *data, bool enabled)
 		goto err_null_regulator_vddio;
 	}
 
-#if 0
-	if (regulator_count_voltages(data->regulator_vddio) > 1) {
-		ret = regulator_set_voltage(data->regulator_vddio,
-				MXT_VDDIO_MIN_UV, MXT_VDDIO_MAX_UV);
-		if (ret < 0) {
-			dev_err(&client->dev,
-				"regulator_set_voltage for vddio failed: %d\n", ret);
-			return ret;
-		}
-	}
-#endif
-
 	ret = regulator_enable(data->regulator_vddio);
 	if (ret < 0) {
 		dev_err(&client->dev,
@@ -3083,7 +3074,7 @@ static int mxt_do_self_tune(struct mxt_data *data, u8 cmd)
 
 	error = mxt_wait_for_self_tune_msg(data, cmd);
 
-	if(!error) {
+	if (!error) {
 		if (data->selfcap_status.error_code != 0)
 			return -EINVAL;
 	}
@@ -4916,7 +4907,6 @@ static void mxt_switch_mode_work(struct work_struct *work)
 	const struct mxt_platform_data *pdata = data->pdata;
 	int index = data->current_index;
 	u8 value = ms->mode;
-
 	if (value == MXT_INPUT_EVENT_STYLUS_MODE_ON ||
 				value == MXT_INPUT_EVENT_STYLUS_MODE_OFF)
 		mxt_stylus_mode_switch(data, (bool)(value - MXT_INPUT_EVENT_STYLUS_MODE_OFF));
@@ -6610,7 +6600,6 @@ static int mxt_probe(struct i2c_client *client,
 	data->client = client;
 	data->pdata = pdata;
 	data->irq = client->irq;
-
 	error = mxt_configure_regulator(data, true);
 	if (error) {
 		dev_err(&client->dev, "unable to configure regulator\n");
@@ -6681,6 +6670,7 @@ static int mxt_probe(struct i2c_client *client,
 	INIT_DELAYED_WORK(&data->calibration_delayed_work,
 				mxt_calibration_delayed_work);
 	/* Initialize i2c device */
+
 	error = mxt_initialize(data);
 	if (error)
 	{
@@ -6791,6 +6781,7 @@ static int mxt_remove(struct i2c_client *client)
 {
 	struct mxt_data *data = i2c_get_clientdata(client);
 	const struct mxt_platform_data *pdata = data->pdata;
+
 	power_supply_unreg_notifier(&data->power_supply_notif);
 	sysfs_remove_bin_file(&client->dev.kobj, &data->mem_access_attr);
 	sysfs_remove_group(&client->dev.kobj, &mxt_attr_group);
@@ -6818,6 +6809,8 @@ static int mxt_remove(struct i2c_client *client)
 	data = NULL;
 
 	g_mxt_data = NULL;
+	/* FIX ME */
+	//disable_irq(data->irq);
 
 	return 0;
 }
@@ -6825,6 +6818,7 @@ static int mxt_remove(struct i2c_client *client)
 static void mxt_shutdown(struct i2c_client *client)
 {
 	struct mxt_data *data = i2c_get_clientdata(client);
+	//enable_irq(data->irq);
 
 	mxt_disable_irq(data);
 	data->state = SHUTDOWN;
@@ -6916,4 +6910,3 @@ module_exit(mxt_exit);
 MODULE_AUTHOR("Tao Jun <taojun@xiaomi.com>");
 MODULE_DESCRIPTION("Atmel maXTouch Touchscreen driver");
 MODULE_LICENSE("GPL");
-

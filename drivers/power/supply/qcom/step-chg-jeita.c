@@ -1,5 +1,5 @@
 /* Copyright (c) 2017-2018 The Linux Foundation. All rights reserved.
- * Copyright (C) 2018 XiaoMi, Inc.
+ * Copyright (C) 2019 XiaoMi, Inc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -345,7 +345,7 @@ static void get_config_work(struct work_struct *work)
 		if (rc == -ENODEV || rc == -EBUSY) {
 			if (chip->get_config_retry_count++
 					< GET_CONFIG_RETRY_COUNT) {
-				pr_debug("bms_psy is not ready, retry: %d\n",
+				pr_info("bms_psy is not ready, retry: %d\n",
 						chip->get_config_retry_count);
 				goto reschedule;
 			}
@@ -430,11 +430,12 @@ static int get_val(struct range_data *range, int hysteresis, int current_index,
 	}
 
 	if (threshold < range[0].low_threshold) {
-		*new_index = 0;
-		*val = range[*new_index].value;
-	} else if (threshold > range[MAX_STEP_CHG_ENTRIES - 1].low_threshold) {
-		*new_index = MAX_STEP_CHG_ENTRIES - 1;
-		*val = range[*new_index].value;
+			*new_index = 0;
+			*val = range[*new_index].value;
+	}
+	else if (threshold > range[MAX_STEP_CHG_ENTRIES - 1].low_threshold) {
+			*new_index = MAX_STEP_CHG_ENTRIES - 1;
+			*val = range[*new_index].value;
 	}
 
 	/*
@@ -585,8 +586,9 @@ static int handle_dynamic_fv(struct step_chg_info *chip)
 	power_supply_get_property(chip->batt_psy,
 		POWER_SUPPLY_PROP_VOLTAGE_NOW, &pval);
 	batt_vol = pval.intval;
-	if (batt_vol >= fv_uv)
+	if (batt_vol >= fv_uv){
 		goto update_time;
+	}
 
 	chip->fv_votable = find_votable("FV");
 	if (!chip->fv_votable)
@@ -598,13 +600,12 @@ static int handle_dynamic_fv(struct step_chg_info *chip)
 	pval.intval = fv_uv - 10000;
 	rc = power_supply_set_property(chip->bms_psy,
 		POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE, &pval);
-	if (rc < 0) {
+	if (rc < 0){
 		pr_err("Couldn't set CONSTANT VOLTAGE property rc=%d\n", rc);
 		return rc;
 	}
 
-	pr_debug("%s:cycle_count:%d,Batt_full:%d,fv:%d,\n",
-			__func__, cycle_count, pval.intval, fv_uv);
+	pr_debug("%s:cycle_count:%d,Batt_full:%d,fv:%d,\n", __func__, cycle_count,pval.intval, fv_uv);
 
 update_time:
 	chip->dynamic_fv_last_update_time = ktime_get();

@@ -37,10 +37,10 @@
  * In steady state a BBR flow only uses PROBE_BW and PROBE_RTT.
  * A long-lived BBR flow spends the vast majority of its time remaining
  * (repeatedly) in PROBE_BW, fully probing and utilizing the pipe's bandwidth
- * in a fair manner, with a small, bounded queue. *If* a flow has not seen
- * a measured RTT reduction for probe_rtt_win_ms (likely meaning it has been
- * continuously sending for the entire probe_rtt_win_ms interval) then
- * it briefly enters PROBE_RTT to cut inflight to a smaller value to re-probe
+ * in a fair manner, with a small, bounded queue. *If* a flow has been
+ * continuously sending for the entire min_rtt window, and hasn't seen an RTT
+ * sample that matches or decreases its min_rtt estimate for 10 seconds, then
+ * it briefly enters PROBE_RTT to cut inflight to a minimum value to re-probe
  * the path's two-way propagation delay (min_rtt). When exiting PROBE_RTT, if
  * we estimated that we reached the full bw of the pipe then we enter PROBE_BW;
  * otherwise we enter STARTUP to try to fill the pipe.
@@ -68,7 +68,7 @@
 
 #define BBR_VERSION		3
 
-#define bbr_param(sk,name)	(bbr_ ## name)
+#define bbr_param(sk, name)	(bbr_ ## name)
 
 /* Scale factor for rate in pkt/uSec unit to avoid truncation in bandwidth
  * estimation. The rate unit ~= (1500 bytes / 1 usec / 2^24) ~= 715 bps.
@@ -229,7 +229,7 @@ enum bbr_pacing_gain_phase {
 	BBR_BW_PROBE_UP		= 0,  /* push up inflight to probe for bw/vol */
 	BBR_BW_PROBE_DOWN	= 1,  /* drain excess inflight from the queue */
 	BBR_BW_PROBE_CRUISE	= 2,  /* use pipe, w/ headroom in queue/pipe */
-	BBR_BW_PROBE_REFILL	= 3,  /* try to refill the pipe again to 100% */
+	BBR_BW_PROBE_REFILL	= 3,  /* refill the pipe again to 100% */
 };
 
 /* Try to keep at least this many packets in flight, if things go smoothly. For
@@ -450,10 +450,11 @@ static void bbr_init_pacing_rate_from_rtt(struct sock *sk)
 	} else {			 /* no RTT sample yet */
 		rtt_us = USEC_PER_MSEC;	 /* use nominal default RTT */
 	}
-	bw = (u64)tp->snd_cwnd * BW_UNIT;
+	bw = (u64)tcp_snd_cwnd(tp) * BW_UNIT;
 	do_div(bw, rtt_us);
 	WRITE_ONCE(sk->sk_pacing_rate,
-	   bbr_bw_to_pacing_rate(sk, bw, bbr_param(sk, startup_pacing_gain)));
+		   bbr_bw_to_pacing_rate(sk, bw,
+					 bbr_param(sk, startup_pacing_gain)));
 }
 
 /* Pace using current bw estimate and a gain factor. */
@@ -478,7 +479,7 @@ static u32 bbr_tso_segs_generic(struct sock *sk, unsigned int mss_now,
 {
 	struct bbr *bbr = inet_csk_ca(sk);
 	u32 segs, r;
-	u32 bytes;
+	u64 bytes;
 
 	/* Budget a TSO/GSO burst size allowance based on bw (pacing_rate). */
 	bytes = READ_ONCE(sk->sk_pacing_rate) >> READ_ONCE(sk->sk_pacing_shift);
@@ -520,9 +521,9 @@ static void bbr_save_cwnd(struct sock *sk)
 	struct bbr *bbr = inet_csk_ca(sk);
 
 	if (bbr->prev_ca_state < TCP_CA_Recovery && bbr->mode != BBR_PROBE_RTT)
-		bbr->prior_cwnd = tp->snd_cwnd;  /* this cwnd is good enough */
+		bbr->prior_cwnd = tcp_snd_cwnd(tp);  /* this cwnd is good enough */
 	else  /* loss recovery or BBR_PROBE_RTT have temporarily cut cwnd */
-		bbr->prior_cwnd = max(bbr->prior_cwnd, tp->snd_cwnd);
+		bbr->prior_cwnd = max(bbr->prior_cwnd, tcp_snd_cwnd(tp));
 }
 
 static void bbr_cwnd_event(struct sock *sk, enum tcp_ca_event event)
@@ -724,7 +725,8 @@ static void bbr_set_cwnd(struct sock *sk, const struct rate_sample *rs,
 done:
 	tcp_snd_cwnd_set(tp, min(cwnd, tp->snd_cwnd_clamp));  /* global cap */
 	if (bbr->mode == BBR_PROBE_RTT)  /* drain queue, refresh min_rtt */
-		tcp_snd_cwnd_set(tp, min(tcp_snd_cwnd(tp), bbr_cwnd_min_target));
+		tcp_snd_cwnd_set(tp, min_t(u32, tcp_snd_cwnd(tp),
+					   bbr_probe_rtt_cwnd(sk)));
 }
 
 static void bbr_reset_startup_mode(struct sock *sk)
@@ -854,7 +856,7 @@ static void bbr_check_probe_rtt_done(struct sock *sk)
 		return;
 
 	bbr->probe_rtt_min_stamp = tcp_jiffies32; /* schedule next PROBE_RTT */
-	tp->snd_cwnd = max(tp->snd_cwnd, bbr->prior_cwnd);
+	tcp_snd_cwnd_set(tp, max(tcp_snd_cwnd(tp), bbr->prior_cwnd));
 	bbr_exit_probe_rtt(sk);
 }
 
@@ -864,18 +866,16 @@ static void bbr_check_probe_rtt_done(struct sock *sk)
  * small (reducing queuing delay and packet loss) and achieve fairness among
  * BBR flows.
  *
- * The PROBE_RTT window is probe_rtt_win_ms (5 sec). If this elapses without
- * measuring a lower RTT sample, we enter PROBE_RTT mode and reduce cwnd
- * using the bbr_probe_rtt_cwnd_gain factor of 0.5x, i.e. cwnd ~= 0.5 * est_BDP.
+ * The min_rtt filter window is 10 seconds. When the min_rtt estimate expires,
+ * we enter PROBE_RTT mode and cap the cwnd at bbr_cwnd_min_target=4 packets.
  * After at least bbr_probe_rtt_mode_ms=200ms and at least one packet-timed
- * round trip elapsed with the lower flight size, we leave PROBE_RTT mode and
+ * round trip elapsed with that flight size <= 4, we leave PROBE_RTT mode and
  * re-enter the previous mode. BBR uses 200ms to approximately bound the
- * performance penalty of PROBE_RTT's cwnd capping to roughly 2% (note that
- * the expected bandwidth utilization is 0.5*.2/5 + 1.0*( 5 - .2)/5 = 0.98).
+ * performance penalty of PROBE_RTT's cwnd capping to roughly 2% (200ms/10s).
  *
- * Note that flows need only pay 2% if they are busy sending over the last 5
+ * Note that flows need only pay 2% if they are busy sending over the last 10
  * seconds. Interactive applications (e.g., Web, RPCs, video chunks) often have
- * natural silences or low-rate periods within 5 seconds where the rate is low
+ * natural silences or low-rate periods within 10 seconds where the rate is low
  * enough for long enough to drain its queue in the bottleneck. We pick up
  * these min RTT measurements opportunistically with our min_rtt filter. :-)
  */
@@ -1062,54 +1062,52 @@ static void bbr_check_ecn_too_high_in_startup(struct sock *sk, u32 ce_ratio)
 	}
 }
 
-/* Updates ecn_alpha and returns ce_ratio. -1 if not available. *//* Updates ecn_alpha and returns ce_ratio. -1 if not available. */
+/* Updates ecn_alpha and returns ce_ratio. -1 if not available. */
 static int bbr_update_ecn_alpha(struct sock *sk)
 {
-    struct tcp_sock *tp = tcp_sk(sk);
-    struct net *net = sock_net(sk);
-    struct bbr *bbr = inet_csk_ca(sk);
-    s32 delivered, delivered_ce;
-    u64 alpha, ce_ratio;
-    u32 gain;
-    bool want_ecn_alpha;
+	struct tcp_sock *tp = tcp_sk(sk);
+	struct net *net = sock_net(sk);
+	struct bbr *bbr = inet_csk_ca(sk);
+	s32 delivered, delivered_ce;
+	u64 alpha, ce_ratio;
+	u32 gain;
+	bool want_ecn_alpha;
 
-    /* See if we should use ECN sender logic for this connection. */
-    if (!bbr->ecn_eligible) {
-        if (bbr_can_use_ecn(sk)) {
-            if (bbr_param(sk, ecn_factor)) {
-                if (bbr->min_rtt_us <= bbr_ecn_max_rtt_us || !bbr_ecn_max_rtt_us) {
-                    bbr->ecn_eligible = 1;
-                }
-            }
-        }
-    }
+	/* See if we should use ECN sender logic for this connection. */
+	if (!bbr->ecn_eligible && bbr_can_use_ecn(sk) &&
+	    !!bbr_param(sk, ecn_factor) &&
+	    (bbr->min_rtt_us <= bbr_ecn_max_rtt_us ||
+	     !bbr_ecn_max_rtt_us))
+		bbr->ecn_eligible = 1;
 
-    /* Skip updating alpha only if not ECN-eligible and PLB is disabled. */
-    want_ecn_alpha = bbr->ecn_eligible;
-    if (!want_ecn_alpha) {
-        want_ecn_alpha = bbr_can_use_ecn(sk) & READ_ONCE(net->ipv4.sysctl_tcp_plb_enabled);
-    }
-    if (!want_ecn_alpha)
-        return -1;
+	/* Skip updating alpha only if not ECN-eligible and PLB is disabled. */
+	want_ecn_alpha = (bbr->ecn_eligible ||
+			  (bbr_can_use_ecn(sk) &&
+			   READ_ONCE(net->ipv4.sysctl_tcp_plb_enabled)));
+	if (!want_ecn_alpha)
+		return -1;
 
-    delivered = tp->delivered - bbr->alpha_last_delivered;
-    delivered_ce = tp->delivered_ce - bbr->alpha_last_delivered_ce;
-    if (delivered == 0 || /* avoid divide by zero */
-        WARN_ON_ONCE(delivered < 0 || delivered_ce < 0)) /* backwards? */
-        return -1;
+	delivered = tp->delivered - bbr->alpha_last_delivered;
+	delivered_ce = tp->delivered_ce - bbr->alpha_last_delivered_ce;
 
-    BUILD_BUG_ON(BBR_SCALE != TCP_PLB_SCALE);
-    ce_ratio = (u64)delivered_ce << BBR_SCALE;
-    do_div(ce_ratio, delivered);
-    gain = bbr_param(sk, ecn_alpha_gain);
-    alpha = ((BBR_UNIT - gain) * bbr->ecn_alpha) >> BBR_SCALE;
-    alpha += (gain * ce_ratio) >> BBR_SCALE;
-    bbr->ecn_alpha = min_t(u32, alpha, BBR_UNIT);
-    bbr->alpha_last_delivered = tp->delivered;
-    bbr->alpha_last_delivered_ce = tp->delivered_ce;
+	if (delivered == 0 ||		/* avoid divide by zero */
+	    WARN_ON_ONCE(delivered < 0 || delivered_ce < 0))  /* backwards? */
+		return -1;
 
-    bbr_check_ecn_too_high_in_startup(sk, ce_ratio);
-    return (int)ce_ratio;
+	BUILD_BUG_ON(BBR_SCALE != TCP_PLB_SCALE);
+	ce_ratio = (u64)delivered_ce << BBR_SCALE;
+	do_div(ce_ratio, delivered);
+
+	gain = bbr_param(sk, ecn_alpha_gain);
+	alpha = ((BBR_UNIT - gain) * bbr->ecn_alpha) >> BBR_SCALE;
+	alpha += (gain * ce_ratio) >> BBR_SCALE;
+	bbr->ecn_alpha = min_t(u32, alpha, BBR_UNIT);
+
+	bbr->alpha_last_delivered = tp->delivered;
+	bbr->alpha_last_delivered_ce = tp->delivered_ce;
+
+	bbr_check_ecn_too_high_in_startup(sk, ce_ratio);
+	return (int)ce_ratio;
 }
 
 /* Protective Load Balancing (PLB). PLB rehashes outgoing data (to a new IPv6
@@ -1164,9 +1162,9 @@ static void bbr_probe_inflight_hi_upward(struct sock *sk,
 		bbr_raise_inflight_hi_slope(sk);
 }
 
-/* Does loss/ECN rate for this sample suggest inflight is "too high"? This is
- * used both in STARTUP and BBR_BW_PROBE_UP, to notice when loss/ECN rates
- * suggest the volume of in-flight data is too high.
+/* Does loss/ECN rate for this sample say inflight is "too high"?
+ * This is used by both the bbr_check_loss_too_high_in_startup() function,
+ * and in PROBE_UP.
  */
 static bool bbr_is_inflight_too_high(const struct sock *sk,
 				      const struct rate_sample *rs)
@@ -1182,19 +1180,14 @@ static bool bbr_is_inflight_too_high(const struct sock *sk,
 		}
 	}
 
-    if (rs->delivered_ce > 0) {
-        if (rs->delivered > 0) {
-            if (bbr->ecn_eligible) {
-                u32 thresh_param = bbr_param(sk, ecn_thresh);
-                if (thresh_param) {
-                    ecn_thresh = (u64)rs->delivered * thresh_param >> BBR_SCALE;
-                    if (rs->delivered_ce > ecn_thresh) {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
+	if (rs->delivered_ce > 0 && rs->delivered > 0 &&
+	    bbr->ecn_eligible && !!bbr_param(sk, ecn_thresh)) {
+		ecn_thresh = (u64)rs->delivered * bbr_param(sk, ecn_thresh) >>
+				BBR_SCALE;
+		if (rs->delivered_ce > ecn_thresh) {
+			return true;
+		}
+	}
 
 	return false;
 }
@@ -1339,7 +1332,7 @@ static void bbr_init_lower_bounds(struct sock *sk, bool init_bw)
 /* Reduce bw and inflight to (1 - beta). */
 static void bbr_loss_lower_bounds(struct sock *sk, u32 *bw, u32 *inflight)
 {
-	struct bbr* bbr = inet_csk_ca(sk);
+	struct bbr *bbr = inet_csk_ca(sk);
 	u32 loss_cut = BBR_UNIT - bbr_param(sk, beta);
 
 	*bw = max_t(u32, bbr->bw_latest,
@@ -1386,12 +1379,10 @@ static void bbr_adapt_lower_bounds(struct sock *sk,
 		return;
 
 	/* ECN response. */
-    if (bbr->ecn_in_round) {
-        if (bbr_param(sk, ecn_factor)) {
-            bbr_init_lower_bounds(sk, false);
-            bbr_ecn_lower_bounds(sk, &ecn_inflight_lo);
-        }
-    }
+	if (bbr->ecn_in_round && !!bbr_param(sk, ecn_factor)) {
+		bbr_init_lower_bounds(sk, false);
+		bbr_ecn_lower_bounds(sk, &ecn_inflight_lo);
+	}
 
 	/* Loss response. */
 	if (bbr->loss_in_round) {
@@ -2020,7 +2011,7 @@ static bool bbr_run_fast_path(struct sock *sk, bool *update_model,
 
 	if (bbr_param(sk, fast_path) && bbr->try_fast_path &&
 	    rs->is_app_limited && ctx->sample_bw < bbr_max_bw(sk) &&
-	    !bbr->loss_in_round && !bbr->ecn_in_round ) {
+	    !bbr->loss_in_round && !bbr->ecn_in_round) {
 		prev_mode = bbr->mode;
 		prev_min_rtt_us = bbr->min_rtt_us;
 		bbr_check_drain(sk, rs, ctx);
@@ -2284,7 +2275,7 @@ static enum tcp_bbr_phase bbr_get_phase(struct bbr *bbr)
 }
 
 static size_t bbr_get_info(struct sock *sk, u32 ext, int *attr,
-			   union tcp_cc_info *info)
+			    union tcp_cc_info *info)
 {
 	if (ext & (1 << (INET_DIAG_BBRINFO - 1)) ||
 	    ext & (1 << (INET_DIAG_VEGASINFO - 1))) {
@@ -2364,6 +2355,7 @@ static struct tcp_congestion_ops tcp_bbr_cong_ops __read_mostly = {
 static int __init bbr_register(void)
 {
 	BUILD_BUG_ON(sizeof(struct bbr) > ICSK_CA_PRIV_SIZE);
+
 	return tcp_register_congestion_control(&tcp_bbr_cong_ops);
 }
 

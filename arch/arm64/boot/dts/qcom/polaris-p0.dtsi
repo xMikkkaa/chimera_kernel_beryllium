@@ -17,6 +17,7 @@
 #include "sdm845-pinctrl-overlay.dtsi"
 #include "sdm845-xiaomi-common.dtsi"
 #include "polaris-camera-sensor-mtp.dtsi"
+#include "xiaomi-sde-display.dtsi"
 
 &qupv3_se10_i2c {
 #include "smb1355.dtsi"
@@ -31,11 +32,11 @@
 };
 
 &reserved_memory {
-	ramdump_fb_mem: ramdump_fb_region@af000000 {
-		compatible = "removed-dma-pool";
-		no-map;
-		reg = <0 0xaf000000 0 0x1000000>;
-	};
+		ramdump_fb_mem: ramdump_fb_region@af000000 {
+			compatible = "removed-dma-pool";
+			no-map;
+			reg = <0 0xaf000000 0 0x1000000>;
+		};
 };
 
 &vendor {
@@ -308,7 +309,7 @@
 	qcom,fcc-hot-temp-delta = <1650000>;
 	qcom,fcc-cool-temp-delta = <2310000>;
 	qcom,auto-recharge-soc;
-	qcom,sw-jeita-enable;
+	 qcom,sw-jeita-enable;
 	qcom,dynamic-fv-enable;
 	qcom,wireless-flag;
 	qcom,wireless-support;
@@ -394,9 +395,9 @@
 		interrupts = <63 0>;
 		interrupt-names = "nfc_irq";
 		pinctrl-names = "nfc_active", "nfc_suspend";
-		pinctrl-0 = <&nfc_int_active
-			     &nfc_enable_active
-			     &nfc_clk_default>;
+		 pinctrl-0 = <&nfc_int_active
+		              &nfc_enable_active
+		              &nfc_clk_default>;
 		pinctrl-1 = <&nfc_int_suspend &nfc_enable_suspend>;
 		clocks = <&clock_rpmh RPMH_LN_BB_CLK3>;
 		clock-names = "ref_clk";
@@ -768,7 +769,6 @@
 		polling-delay = <0>;
 		thermal-sensors = <&pm8998_adc_tm 0x4c>;
 		thermal-governor = "user_space";
-		wake-capable-sensor;
 
 		trips {
 			active-config0 {
@@ -784,7 +784,6 @@
 		polling-delay = <0>;
 		thermal-sensors = <&pm8998_adc_tm 0x4d>;
 		thermal-governor = "user_space";
-		wake-capable-sensor;
 
 		trips {
 			active-config0 {
@@ -800,7 +799,6 @@
 		polling-delay = <0>;
 		thermal-sensors = <&pm8998_adc_tm 0x4e>;
 		thermal-governor = "user_space";
-		wake-capable-sensor;
 
 		trips {
 			active-config0 {
@@ -816,7 +814,6 @@
 		polling-delay = <0>;
 		thermal-sensors = <&pm8998_adc_tm 0x4f>;
 		thermal-governor = "user_space";
-		wake-capable-sensor;
 
 		trips {
 			active-config0 {
@@ -832,7 +829,6 @@
 		polling-delay = <0>;
 		thermal-sensors = <&pm8998_adc_tm 0x50>;
 		thermal-governor = "user_space";
-		wake-capable-sensor;
 
 		trips {
 			active-config0 {
@@ -848,7 +844,6 @@
 		polling-delay = <0>;
 		thermal-sensors = <&pm8998_adc_tm 0x51>;
 		thermal-governor = "user_space";
-		wake-capable-sensor;
 
 		trips {
 			active-config0 {

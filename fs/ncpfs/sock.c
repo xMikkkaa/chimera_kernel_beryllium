@@ -17,6 +17,7 @@
 #include <linux/stat.h>
 #include <linux/string.h>
 #include <asm/uaccess.h>
+#include <linux/sched/signal.h>
 #include <linux/in.h>
 #include <linux/net.h>
 #include <linux/mm.h>

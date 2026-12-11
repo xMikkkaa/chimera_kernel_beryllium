@@ -25,9 +25,19 @@ NC='\033[0m' # No Color
 # Kernel source root (directory where this script lives)
 KERNEL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# Toolchain selection: clang (default) or gcc, set by gcompile.sh
+TOOLCHAIN="${CHIMERA_TOOLCHAIN:-clang}"
+
 # Neutron Clang toolchain
 CLANG_DIR="${KERNEL_DIR}/neutron-clang"
 CLANG_BIN="${CLANG_DIR}/bin"
+
+# GCC toolchain, only used when TOOLCHAIN=gcc
+TOOLCHAINS_DIR="${TOOLCHAINS_DIR:-${HOME}/xMik-Project/toolchains}"
+TC_DIR="${TC_DIR:-${TOOLCHAINS_DIR}/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu}"
+TC32_DIR="${TC32_DIR:-${TOOLCHAINS_DIR}/arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-linux-gnueabihf}"
+TC_BIN="${TC_DIR}/bin"
+TC32_BIN="${TC32_DIR}/bin"
 
 # AnyKernel3 directory (for flashable zip packaging)
 ANYKERNEL_DIR="${KERNEL_DIR}/tools/AnyKernel3"
@@ -53,6 +63,7 @@ JOBS="$(nproc --all)"
 # Kernel name from defconfig LOCALVERSION
 OC_VAL="805"
 KERNEL_NAME="Chimera-V5"
+NAME_SUFFIX="${CHIMERA_NAME_SUFFIX:-}"
 
 # Build variant (default or nse)
 VARIANT="default"
@@ -60,41 +71,79 @@ VARIANT="default"
 # Disable Audio flag
 DISABLE_AUDIO="false"
 
+# Extreme thermal variant
+DUMMY_THERMAL="false"
+
 # Zip output directory
 ZIP_DIR="${KERNEL_DIR}/out/zip"
 
 # ─────────────────────────────────────────────────────────────────────────────
-#  Clang/LLVM tool variables
+#  Toolchain setup
 # ─────────────────────────────────────────────────────────────────────────────
-export PATH="${CLANG_BIN}:${PATH}"
-export ARCH="${ARCH}"
-export SUBARCH="${ARCH}"
-export KBUILD_BUILD_USER="xMikkkaa"
-export KBUILD_BUILD_HOST="Sunny"
+setup_toolchain() {
+    if [ "${TOOLCHAIN}" = "gcc" ]; then
+        export PATH="${TC_BIN}:${TC32_BIN}:${PATH}"
+    else
+        export PATH="${CLANG_BIN}:${PATH}"
+    fi
+    export ARCH="${ARCH}"
+    export SUBARCH="${ARCH}"
+    export KBUILD_BUILD_USER="xMikkkaa"
+    export KBUILD_BUILD_HOST="Sunny"
+}
 
 # ─────────────────────────────────────────────────────────────────────────────
 #  Make arguments
 # ─────────────────────────────────────────────────────────────────────────────
-MAKE_ARGS=(
-    O="${OUT_DIR}"
-    ARCH="${ARCH}"
-    SUBARCH="${ARCH}"
-    LLVM=1
-    LLVM_IAS=1
-    CC="clang"
-    LD="ld.lld"
-    AR="llvm-ar"
-    NM="llvm-nm"
-    OBJCOPY="llvm-objcopy"
-    OBJDUMP="llvm-objdump"
-    STRIP="llvm-strip"
-    OBJSIZE="llvm-size"
-    READELF="llvm-readelf"
-    CROSS_COMPILE="aarch64-linux-gnu-"
-    CROSS_COMPILE_ARM32="arm-linux-gnueabi-"
-    CLANG_TRIPLE="aarch64-linux-gnu-"
-    LOCALVERSION="-${KERNEL_NAME}"
-)
+setup_make_args() {
+    if [ "${TOOLCHAIN}" = "gcc" ]; then
+        local GCC_CC="aarch64-none-linux-gnu-gcc"
+        local GCC_CC32="arm-none-linux-gnueabihf-gcc"
+        if command -v ccache &>/dev/null; then
+            GCC_CC="ccache ${GCC_CC}"
+            GCC_CC32="ccache ${GCC_CC32}"
+        fi
+        MAKE_ARGS=(
+            O="${OUT_DIR}"
+            ARCH="${ARCH}"
+            SUBARCH="${ARCH}"
+            CC="${GCC_CC}"
+            CROSS_COMPILE="aarch64-none-linux-gnu-"
+            CCARM32="${GCC_CC32}"
+            CROSS_COMPILE_ARM32="arm-none-linux-gnueabihf-"
+            LOCALVERSION="-${KERNEL_NAME}"
+        )
+    else
+        MAKE_ARGS=(
+            O="${OUT_DIR}"
+            ARCH="${ARCH}"
+            SUBARCH="${ARCH}"
+            LLVM=1
+            LLVM_IAS=1
+            CC="clang"
+            LD="ld.lld"
+            AR="llvm-ar"
+            NM="llvm-nm"
+            OBJCOPY="llvm-objcopy"
+            OBJDUMP="llvm-objdump"
+            STRIP="llvm-strip"
+            OBJSIZE="llvm-size"
+            READELF="llvm-readelf"
+            CROSS_COMPILE="aarch64-linux-gnu-"
+            CROSS_COMPILE_ARM32="arm-linux-gnueabi-"
+            CLANG_TRIPLE="aarch64-linux-gnu-"
+            LOCALVERSION="-${KERNEL_NAME}"
+        )
+    fi
+
+    if [ -n "${CHIMERA_PROFDATA:-}" ]; then
+        MAKE_ARGS+=( KCFLAGS="-fprofile-use=${CHIMERA_PROFDATA}" )
+        LTO_CS_PROFILE="${CHIMERA_PROFDATA}"
+        export LTO_CS_PROFILE
+    fi
+}
+
+MAKE_ARGS=()
 
 # ─────────────────────────────────────────────────────────────────────────────
 #  Helper functions
@@ -136,8 +185,8 @@ run_release_builds() {
         local -a release_args=()
         read -r -a release_args <<< "${release_command}"
 
-        log_info "Running: ${KERNEL_DIR}/compile.sh ${release_args[*]}"
-        "${KERNEL_DIR}/compile.sh" "${release_args[@]}"
+        log_info "Running: ${CHIMERA_SELF:-${KERNEL_DIR}/compile.sh} ${release_args[*]}"
+        "${CHIMERA_SELF:-${KERNEL_DIR}/compile.sh}" "${release_args[@]}"
     done
 
     log_success "Release build sequence completed"
@@ -149,20 +198,58 @@ run_release_builds() {
 preflight_check() {
     log_step "Pre-flight Checks"
 
-    if [ ! -x "${CLANG_BIN}/clang" ]; then
-        log_error "Clang not found at ${CLANG_BIN}/clang"
-        exit 1
+    if [ "${TOOLCHAIN}" = "gcc" ]; then
+        if [ ! -x "${TC_BIN}/aarch64-none-linux-gnu-gcc" ]; then
+            log_error "aarch64 GCC not found at ${TC_BIN}/aarch64-none-linux-gnu-gcc"
+            log_error "Set TOOLCHAINS_DIR or pass --tc-dir=<path>"
+            exit 1
+        fi
+        log_info "GCC: $("${TC_BIN}/aarch64-none-linux-gnu-gcc" --version | head -1)"
+
+        if [ ! -x "${TC_BIN}/aarch64-none-linux-gnu-ld" ]; then
+            log_error "cross ld not found in ${TC_BIN}"
+            exit 1
+        fi
+        log_info "Linker: aarch64-none-linux-gnu-ld (GNU BFD)"
+
+        if [ ! -x "${TC32_BIN}/arm-none-linux-gnueabihf-gcc" ]; then
+            log_error "arm32 GCC not found at ${TC32_BIN}/arm-none-linux-gnueabihf-gcc"
+            log_error "Set --tc32-dir=<path> (needed for vdso32)"
+            exit 1
+        fi
+        log_info "ARM32 GCC: present (vdso32)"
+
+        if command -v ccache &>/dev/null; then
+            log_info "ccache: $(ccache --version | head -1) -> enabled"
+        else
+            log_warn "ccache not found - builds will run without cache acceleration"
+        fi
+    else
+        if [ ! -x "${CLANG_BIN}/clang" ]; then
+            log_error "Clang not found at ${CLANG_BIN}/clang"
+            exit 1
+        fi
+
+        local CLANG_VERSION
+        CLANG_VERSION=$("${CLANG_BIN}/clang" --version | head -1)
+        log_info "Clang: ${CLANG_VERSION}"
+
+        if [ ! -e "${CLANG_BIN}/ld.lld" ]; then
+            log_error "ld.lld not found at ${CLANG_BIN}/ld.lld"
+            exit 1
+        fi
+        log_info "Linker: ld.lld (bundled with Neutron Clang)"
     fi
 
-    local CLANG_VERSION
-    CLANG_VERSION=$("${CLANG_BIN}/clang" --version | head -1)
-    log_info "Clang: ${CLANG_VERSION}"
+    log_info "Toolchain: ${TOOLCHAIN}"
 
-    if [ ! -e "${CLANG_BIN}/ld.lld" ]; then
-        log_error "ld.lld not found at ${CLANG_BIN}/ld.lld"
-        exit 1
+    if [ -n "${CHIMERA_PROFDATA:-}" ]; then
+        if [ ! -f "${CHIMERA_PROFDATA}" ]; then
+            log_error "PGO profile not found: ${CHIMERA_PROFDATA}"
+            exit 1
+        fi
+        log_info "PGO profile: ${CHIMERA_PROFDATA}"
     fi
-    log_info "Linker: ld.lld (bundled with Neutron Clang)"
 
     if [ ! -f "${KERNEL_DIR}/arch/${ARCH}/configs/${DEFCONFIG}" ]; then
         log_error "Defconfig not found: arch/${ARCH}/configs/${DEFCONFIG}"
@@ -190,32 +277,36 @@ preflight_check() {
 
 # (Modular defconfig removed for legacy)
 
-# ─────────────────────────────────────────────────────────────────────────────
-#  Disable audio configurations in generated defconfig
-# ─────────────────────────────────────────────────────────────────────────────
 disable_audio_configs() {
     log_step "Disabling Audio Configurations..."
-    local TARGET_CONFIG="${KERNEL_DIR}/arch/${ARCH}/configs/${DEFCONFIG}"
-    
-    # Back up original defconfig before modifying
-    cp "${TARGET_CONFIG}" "${TARGET_CONFIG}.bak"
-    
-    sed -i 's/CONFIG_SND_SOC_SDM845=y/# CONFIG_SND_SOC_SDM845 is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_MACHINE_SDM845=y/# CONFIG_SND_SOC_MACHINE_SDM845 is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_WCD934X=y/# CONFIG_SND_SOC_WCD934X is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_WCD934X_DSD=y/# CONFIG_SND_SOC_WCD934X_DSD is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_WCD934X_MBHC=y/# CONFIG_SND_SOC_WCD934X_MBHC is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_WCD9XXX_V2=y/# CONFIG_SND_SOC_WCD9XXX_V2 is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_WCD_MBHC=y/# CONFIG_SND_SOC_WCD_MBHC is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_WCD_MBHC_ADC=y/# CONFIG_SND_SOC_WCD_MBHC_ADC is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_WCD_SPI=y/# CONFIG_SND_SOC_WCD_SPI is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SND_SOC_WSA881X=y/# CONFIG_SND_SOC_WSA881X is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_SOUNDWIRE_WCD_CTRL=y/# CONFIG_SOUNDWIRE_WCD_CTRL is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_WCD9XXX_CODEC_CORE=y/# CONFIG_WCD9XXX_CODEC_CORE is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_WCD_DSP_GLINK=y/# CONFIG_WCD_DSP_GLINK is not set/' "${TARGET_CONFIG}"
-    sed -i 's/CONFIG_WCD_SPI_AC=y/# CONFIG_WCD_SPI_AC is not set/' "${TARGET_CONFIG}"
-    
-    log_success "Audio configurations disabled in ${DEFCONFIG}"
+    local TARGET_CONF="${KERNEL_DIR}/techpack/audio/config/sdm845auto.conf"
+    local TARGET_AUTOCONF="${KERNEL_DIR}/techpack/audio/config/sdm845autoconf.h"
+    cp "${TARGET_CONF}" "${TARGET_CONF}.bak"
+    cp "${TARGET_AUTOCONF}" "${TARGET_AUTOCONF}.bak"
+
+    local AUDIO_CONFIGS=(
+        "CONFIG_SND_SOC_SDM845"
+        "CONFIG_SND_SOC_MACHINE_SDM845"
+        "CONFIG_SND_SOC_WCD934X"
+        "CONFIG_SND_SOC_WCD934X_DSD"
+        "CONFIG_SND_SOC_WCD934X_MBHC"
+        "CONFIG_SND_SOC_WCD9XXX_V2"
+        "CONFIG_SND_SOC_WCD_MBHC"
+        "CONFIG_SND_SOC_WCD_MBHC_ADC"
+        "CONFIG_SND_SOC_WCD_SPI"
+        "CONFIG_SND_SOC_WSA881X"
+        "CONFIG_SOUNDWIRE_WCD_CTRL"
+        "CONFIG_WCD9XXX_CODEC_CORE"
+        "CONFIG_WCD_DSP_GLINK"
+        "CONFIG_WCD_SPI_AC"
+    )
+
+    for cfg in "${AUDIO_CONFIGS[@]}"; do
+        sed -i "s/^${cfg}=y/# ${cfg} is not set/" "${TARGET_CONF}"
+        sed -i "s/^#define ${cfg} 1/#undef ${cfg}/" "${TARGET_AUTOCONF}"
+    done
+
+    log_success "Audio configurations disabled in sdm845auto.conf"
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -246,12 +337,25 @@ generate_defconfig() {
         exit 1
     fi
 
+    if [ "${DUMMY_THERMAL}" = "true" ]; then
+        "${KERNEL_DIR}/scripts/config" --file "${OUT_DIR}/.config" -e THERMAL_DUMMY
+        log_info "Extreme thermal variant: CONFIG_THERMAL_DUMMY=y"
+    fi
+
     log_success "Defconfig generated successfully"
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
 #  Step 3: Build kernel
 # ─────────────────────────────────────────────────────────────────────────────
+collect_warnings() {
+    grep -iE "warning:" "${OUT_DIR}/build.log" > "${OUT_DIR}/warning.log" || true
+
+    local WARN_COUNT
+    WARN_COUNT=$(wc -l < "${OUT_DIR}/warning.log")
+    log_info "Warnings: ${WARN_COUNT} (see ${OUT_DIR}/warning.log)"
+}
+
 build_kernel() {
     log_step "Building Kernel (${KERNEL_IMAGE})"
     
@@ -270,6 +374,7 @@ build_kernel() {
     fi
 
     timer_end
+    collect_warnings
 
     local IMG_SIZE
     IMG_SIZE=$(du -h "${OUT_DIR}/arch/${ARCH}/boot/${KERNEL_IMAGE}" | awk '{print $1}')
@@ -379,9 +484,14 @@ show_help() {
     echo "  Variant Options:"
     echo "    --nse        Non-System_Ext Variant"
     echo "    --dynamic    Dynamic Partition Variant (No fstab injection)"
+    echo "    --dummy-thermal  Extreme Thermal Variant (no mitigation, zip suffixed -Extreme)"
     echo ""
     echo "  Audio Options:"
     echo "    --no-audio   Disable Audio Variant"
+    echo ""
+    echo "  Toolchain Options (GCC mode only):"
+    echo "    --tc-dir=DIR    Override 64-bit GCC toolchain dir"
+    echo "    --tc32-dir=DIR  Override 32-bit GCC toolchain dir (vdso32)"
     echo ""
 }
 
@@ -449,11 +559,16 @@ restore_fstab_variant() {
 }
 
 restore_audio_configs() {
-    local TARGET_CONFIG="${KERNEL_DIR}/arch/${ARCH}/configs/${DEFCONFIG}"
-    if [ -f "${TARGET_CONFIG}.bak" ]; then
-        log_step "Restoring original audio configuration in defconfig..."
-        mv "${TARGET_CONFIG}.bak" "${TARGET_CONFIG}"
-        log_success "Original ${DEFCONFIG} restored"
+    local TARGET_CONF="${KERNEL_DIR}/techpack/audio/config/sdm845auto.conf"
+    local TARGET_AUTOCONF="${KERNEL_DIR}/techpack/audio/config/sdm845autoconf.h"
+    if [ -f "${TARGET_CONF}.bak" ]; then
+        log_step "Restoring original audio configuration..."
+        mv "${TARGET_CONF}.bak" "${TARGET_CONF}"
+        log_success "Original sdm845auto.conf restored"
+    fi
+    if [ -f "${TARGET_AUTOCONF}.bak" ]; then
+        mv "${TARGET_AUTOCONF}.bak" "${TARGET_AUTOCONF}"
+        log_success "Original sdm845autoconf.h restored"
     fi
 }
 
@@ -462,6 +577,9 @@ restore_audio_configs() {
 # ─────────────────────────────────────────────────────────────────────────────
 main() {
     local ACTION="full"
+
+    setup_toolchain
+    setup_make_args
 
     for arg in "$@"; do
         if [ "${arg}" = "--release" ]; then
@@ -494,6 +612,19 @@ main() {
             --no-audio)
                 DISABLE_AUDIO="true"
                 ;;
+            --dummy-thermal)
+                DUMMY_THERMAL="true"
+                ;;
+            --tc-dir=*)
+                TC_DIR="${arg#--tc-dir=}"
+                TC_BIN="${TC_DIR}/bin"
+                setup_toolchain
+                ;;
+            --tc32-dir=*)
+                TC32_DIR="${arg#--tc32-dir=}"
+                TC32_BIN="${TC32_DIR}/bin"
+                setup_toolchain
+                ;;
             --help|-h|--clean|--defconfig|--build|--zip|--dirty|--regen)
                 ACTION="${arg}"
                 ;;
@@ -518,7 +649,11 @@ main() {
     elif [ "${DISABLE_AUDIO}" = "true" ]; then
         KERNEL_NAME="${KERNEL_NAME}-Disable-Audio-OC${OC_VAL}"
     else
-        KERNEL_NAME="${KERNEL_NAME}-OC${OC_VAL}"
+        KERNEL_NAME="${KERNEL_NAME}${NAME_SUFFIX}-OC${OC_VAL}"
+    fi
+
+    if [ "${DUMMY_THERMAL}" = "true" ]; then
+        KERNEL_NAME="${KERNEL_NAME}-Extreme"
     fi
 
     if [ "${ACTION}" = "--help" ] || [ "${ACTION}" = "-h" ]; then

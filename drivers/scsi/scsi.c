@@ -590,7 +590,7 @@ void scsi_finish_command(struct scsi_cmnd *cmd)
 				"(result %x)\n", cmd->result));
 
 	good_bytes = scsi_bufflen(cmd);
-        if (cmd->request->cmd_type != REQ_TYPE_BLOCK_PC) {
+        if (!blk_rq_is_passthrough(cmd->request)) {
 		int old_good_bytes = good_bytes;
 		drv = scsi_cmd_to_driver(cmd);
 		if (drv->done)
@@ -620,6 +620,9 @@ int scsi_change_queue_depth(struct scsi_device *sdev, int depth)
 		sdev->queue_depth = depth;
 		wmb();
 	}
+
+	if (sdev->request_queue)
+		blk_set_queue_depth(sdev->request_queue, depth);
 
 	return sdev->queue_depth;
 }

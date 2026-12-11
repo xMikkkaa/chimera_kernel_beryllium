@@ -268,7 +268,7 @@ static struct request *get_rdac_req(struct scsi_device *sdev,
 	struct request *rq;
 	struct request_queue *q = sdev->request_queue;
 
-	rq = blk_get_request(q, rw, GFP_NOIO);
+	rq = blk_get_request(q, rw, 0);
 
 	if (IS_ERR(rq)) {
 		sdev_printk(KERN_INFO, sdev,
@@ -422,7 +422,8 @@ static int submit_inquiry(struct scsi_device *sdev, int page_code,
 	memset(rq->sense, 0, SCSI_SENSE_BUFFERSIZE);
 	rq->sense_len = 0;
 
-	err = blk_execute_rq(q, NULL, rq, 1);
+	blk_execute_rq(q, NULL, rq, 1);
+	err = rq->errors ? -EIO : 0;
 	if (err == -EIO)
 		err = SCSI_DH_IO;
 
@@ -627,7 +628,8 @@ retry:
 		(char *) h->ctlr->array_name, h->ctlr->index,
 		(retry_cnt == RDAC_RETRY_COUNT) ? "queueing" : "retrying");
 
-	err = blk_execute_rq(q, NULL, rq, 1);
+	blk_execute_rq(q, NULL, rq, 1);
+	err = rq->errors ? -EIO : 0;
 	blk_put_request(rq);
 	if (err != SCSI_DH_OK) {
 		err = mode_select_handle_sense(sdev, h->sense);
@@ -724,7 +726,7 @@ static int rdac_prep_fn(struct scsi_device *sdev, struct request *req)
 
 	if (h->state != RDAC_STATE_ACTIVE) {
 		ret = BLKPREP_KILL;
-		req->cmd_flags |= REQ_QUIET;
+		req->rq_flags |= RQF_QUIET;
 	}
 	return ret;
 

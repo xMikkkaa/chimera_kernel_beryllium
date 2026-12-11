@@ -544,7 +544,7 @@ void kvm_arm_resume_vcpu(struct kvm_vcpu *vcpu)
 	struct swait_queue_head *wq = kvm_arch_vcpu_wq(vcpu);
 
 	vcpu->arch.pause = false;
-	swake_up(wq);
+	swake_up_one(wq);
 }
 
 void kvm_arm_resume_guest(struct kvm *kvm)
@@ -560,7 +560,7 @@ static void vcpu_sleep(struct kvm_vcpu *vcpu)
 {
 	struct swait_queue_head *wq = kvm_arch_vcpu_wq(vcpu);
 
-	swait_event_interruptible(*wq, ((!vcpu->arch.power_off) &&
+	swait_event_interruptible_exclusive(*wq, ((!vcpu->arch.power_off) &&
 				       (!vcpu->arch.pause)));
 }
 

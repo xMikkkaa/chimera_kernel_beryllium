@@ -454,6 +454,10 @@ unsigned long read_word_at_a_time(const void *addr)
 # define __attribute_const__	/* unimplemented */
 #endif
 
+#ifndef __designated_init
+# define __designated_init
+#endif
+
 #ifndef __latent_entropy
 # define __latent_entropy
 #endif
@@ -484,17 +488,12 @@ unsigned long read_word_at_a_time(const void *addr)
 #define __nocfi
 #endif
 
-#ifndef __noscs
-#define __noscs
-#endif
-
 /*
  * Assume alignment of return value.
  */
 #ifndef __assume_aligned
 #define __assume_aligned(a, ...)
 #endif
-
 
 /* Are two types/vars the same type (ignoring qualifiers)? */
 #ifndef __same_type

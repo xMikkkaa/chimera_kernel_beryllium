@@ -17,6 +17,7 @@
 #include <linux/kthread.h>
 #include <linux/seemp_instrumentation.h>
 #include <soc/qcom/scm.h>
+#include <linux/sched/signal.h>
 
 #include "seemp_logk.h"
 #include "seemp_ringbuf.h"

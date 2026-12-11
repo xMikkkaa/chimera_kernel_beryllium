@@ -4,7 +4,6 @@
  *
  * Copyright (c) 2010  Focal tech Ltd.
  * Copyright (c) 2012, Code Aurora Forum. All rights reserved.
- * Copyright (C) 2018 XiaoMi, Inc.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and

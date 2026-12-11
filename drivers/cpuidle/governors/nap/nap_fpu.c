@@ -14,6 +14,7 @@
 #include <linux/string.h>
 #include <linux/tick.h>
 #include "nap.h"
+#include <linux/sched/clock.h>
 
 #define PM_QOS_LATENCY_ANY_NS  ((s64)PM_QOS_LATENCY_ANY * NSEC_PER_USEC)
 

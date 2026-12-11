@@ -14,6 +14,7 @@
 #include <linux/sched.h>
 #include "ipa_i.h"
 #include <linux/msm_ipa.h>
+#include <linux/sched/signal.h>
 
 struct ipa3_intf {
 	char name[IPA_RESOURCE_NAME_MAX];

@@ -13,6 +13,7 @@
 #include <linux/module.h>
 #include <linux/fs.h>
 #include <linux/security.h>
+#include <linux/cred.h>
 #include <linux/eventpoll.h>
 #include <linux/rcupdate.h>
 #include <linux/mount.h>
@@ -260,6 +261,12 @@ void flush_delayed_fput(void)
 }
 
 static DECLARE_DELAYED_WORK(delayed_fput_work, delayed_fput);
+
+void flush_delayed_fput_wait(void)
+{
+	delayed_fput(NULL);
+	flush_delayed_work(&delayed_fput_work);
+}
 
 void fput_many(struct file *file, unsigned int refs)
 {

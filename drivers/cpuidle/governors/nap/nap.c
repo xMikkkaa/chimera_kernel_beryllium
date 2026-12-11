@@ -14,6 +14,7 @@
 #include <linux/jiffies.h>
 #include <linux/kobject.h>
 #include <linux/math64.h>
+#include <linux/sched/clock.h>
 
 #include <linux/string.h>
 #include <linux/tick.h>
@@ -129,13 +130,15 @@ static inline int nap_get_min_valid_state(struct nap_cpu_data *d,
 }
 
 static int nap_select(struct cpuidle_driver *drv,
-		      struct cpuidle_device *dev)
+		      struct cpuidle_device *dev, bool *stop_tick)
 {
 	struct nap_cpu_data *d = this_cpu_ptr(&nap_data);
 	s64 latency_req_ns;
 	u64 sleep_length_ns;
 	u64 min_target_residency_ns;
 	int idx, min_state;
+
+	(void)stop_tick;
 
 	if (unlikely(drv->state_count <= 1))
 		return 0;

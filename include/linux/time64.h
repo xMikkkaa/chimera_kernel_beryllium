@@ -1,16 +1,20 @@
 #ifndef _LINUX_TIME64_H
 #define _LINUX_TIME64_H
 
-#include <uapi/linux/time.h>
 #include <linux/math64.h>
 
 typedef __s64 time64_t;
 typedef __u64 timeu64_t;
 
-/*
- * This wants to go into uapi/linux/time.h once we agreed about the
- * userspace interfaces.
+/* CONFIG_64BIT_TIME enables new 64 bit time_t syscalls in the compat path
+ * and 32-bit emulation.
  */
+#ifndef CONFIG_64BIT_TIME
+#define __kernel_timespec timespec
+#endif
+
+#include <uapi/linux/time.h>
+
 #if __BITS_PER_LONG == 64
 # define timespec64 timespec
 #define itimerspec64 itimerspec
@@ -132,40 +136,7 @@ static inline int timespec64_compare(const struct timespec64 *lhs, const struct 
 	return lhs->tv_nsec - rhs->tv_nsec;
 }
 
-/**
- * set_normalized_timespec - set timespec sec and nsec parts and normalize
- *
- * @ts:		pointer to timespec variable to be set
- * @sec:	seconds to set
- * @nsec:	nanoseconds to set
- *
- * Set seconds and nanoseconds field of a timespec variable and
- * normalize to the timespec storage format
- *
- * Note: The tv_nsec part is always in the range of
- *	0 <= tv_nsec < NSEC_PER_SEC
- * For negative values only the tv_sec field is negative !
- */
-static inline void set_normalized_timespec64(struct timespec64 *ts, time64_t sec, s64 nsec)
-{
-	while (nsec >= NSEC_PER_SEC) {
-		/*
-		 * The following asm() prevents the compiler from
-		 * optimising this loop into a modulo operation. See
-		 * also __iter_div_u64_rem() in include/linux/time.h
-		 */
-		asm("" : "+rm"(nsec));
-		nsec -= NSEC_PER_SEC;
-		++sec;
-	}
-	while (nsec < 0) {
-		asm("" : "+rm"(nsec));
-		nsec += NSEC_PER_SEC;
-		--sec;
-	}
-	ts->tv_sec = sec;
-	ts->tv_nsec = nsec;
-}
+extern void set_normalized_timespec64(struct timespec64 *ts, time64_t sec, s64 nsec);
 
 static inline struct timespec64 timespec64_add(struct timespec64 lhs,
 						struct timespec64 rhs)
@@ -230,27 +201,11 @@ static inline s64 timespec64_to_ns(const struct timespec64 *ts)
 
 /**
  * ns_to_timespec64 - Convert nanoseconds to timespec64
- * @nsec:       the nanoseconds value to be converted
+ * @nsec:	the nanoseconds value to be converted
  *
  * Returns the timespec64 representation of the nsec parameter.
  */
-static inline struct timespec64 ns_to_timespec64(const s64 nsec)
-{
-	struct timespec64 ts;
-	s32 rem;
-
-	if (!nsec)
-		return (struct timespec64) {0, 0};
-
-	ts.tv_sec = div_s64_rem(nsec, NSEC_PER_SEC, &rem);
-	if (unlikely(rem < 0)) {
-		ts.tv_sec--;
-		rem += NSEC_PER_SEC;
-	}
-	ts.tv_nsec = rem;
-
-	return ts;
-}
+extern struct timespec64 ns_to_timespec64(const s64 nsec);
 
 /**
  * timespec64_add_ns - Adds nanoseconds to a timespec64

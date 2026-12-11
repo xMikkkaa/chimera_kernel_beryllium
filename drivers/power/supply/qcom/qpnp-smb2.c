@@ -1,5 +1,5 @@
 /* Copyright (c) 2016-2019 The Linux Foundation. All rights reserved.
- * Copyright (C) 2018 XiaoMi, Inc.
+ * Copyright (C) 2019 XiaoMi, Inc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -37,7 +37,7 @@ static struct smb_params v1_params = {
 		.name	= "fast charge current",
 		.reg	= FAST_CHARGE_CURRENT_CFG_REG,
 		.min_u	= 0,
-		.max_u	= 3300000,
+		.max_u	= 3600000,
 		.step_u	= 25000,
 	},
 	.fv			= {
@@ -51,7 +51,7 @@ static struct smb_params v1_params = {
 		.name	= "usb input current limit",
 		.reg	= USBIN_CURRENT_LIMIT_CFG_REG,
 		.min_u	= 0,
-		.max_u	= 3000000,
+		.max_u	= 3200000,
 		.step_u	= 25000,
 	},
 	.icl_stat		= {
@@ -79,49 +79,49 @@ static struct smb_params v1_params = {
 		.name	= "dc icl PT <8V",
 		.reg	= ZIN_ICL_PT_REG,
 		.min_u	= 0,
-		.max_u	= 3000000,
+		.max_u	= 3200000,
 		.step_u	= 25000,
 	},
 	.dc_icl_pt_hv		= {
 		.name	= "dc icl PT >8V",
 		.reg	= ZIN_ICL_PT_HV_REG,
 		.min_u	= 0,
-		.max_u	= 3000000,
+		.max_u	= 3200000,
 		.step_u	= 25000,
 	},
 	.dc_icl_div2_lv		= {
 		.name	= "dc icl div2 <5.5V",
 		.reg	= ZIN_ICL_LV_REG,
 		.min_u	= 0,
-		.max_u	= 3000000,
+		.max_u	= 3200000,
 		.step_u	= 25000,
 	},
 	.dc_icl_div2_mid_lv	= {
 		.name	= "dc icl div2 5.5-6.5V",
 		.reg	= ZIN_ICL_MID_LV_REG,
 		.min_u	= 0,
-		.max_u	= 3000000,
+		.max_u	= 3200000,
 		.step_u	= 25000,
 	},
 	.dc_icl_div2_mid_hv	= {
 		.name	= "dc icl div2 6.5-8.0V",
 		.reg	= ZIN_ICL_MID_HV_REG,
 		.min_u	= 0,
-		.max_u	= 3000000,
+		.max_u	= 3200000,
 		.step_u	= 25000,
 	},
 	.dc_icl_div2_hv		= {
 		.name	= "dc icl div2 >8.0V",
 		.reg	= ZIN_ICL_HV_REG,
 		.min_u	= 0,
-		.max_u	= 3000000,
+		.max_u	= 3200000,
 		.step_u	= 25000,
 	},
 	.jeita_cc_comp		= {
 		.name	= "jeita fcc reduction",
 		.reg	= JEITA_CCCOMP_CFG_REG,
 		.min_u	= 0,
-		.max_u	= 3000000,
+		.max_u	= 3200000,
 		.step_u	= 25000,
 	},
 	.jeita_fv_comp		= {
@@ -462,8 +462,7 @@ static int smb2_parse_dt(struct smb2 *chip)
 					&chg->otg_delay_ms);
 	if (rc < 0)
 		chg->otg_delay_ms = OTG_DEFAULT_DEGLITCH_TIME_MS;
-
-	rc = of_property_read_u32(node, "qcom,fcc-low-temp-delta",
+		rc = of_property_read_u32(node, "qcom,fcc-low-temp-delta",
 				&chip->dt.jeita_low_cc_delta);
 	if (rc < 0)
 		chip->dt.jeita_low_cc_delta = DEFAULT_CRITICAL_JEITA_CCOMP;
@@ -480,6 +479,7 @@ static int smb2_parse_dt(struct smb2 *chip)
 	if (rc < 0)
 		chip->dt.jeita_cool_cc_delta = JEITA_SOFT_COOL_CC_COMP;
 	chg->jeita_ccomp_cool_delta = chip->dt.jeita_cool_cc_delta;
+
 
 	chg->disable_stat_sw_override = of_property_read_bool(node,
 					"qcom,disable-stat-sw-override");
@@ -990,7 +990,7 @@ static int smb2_usb_main_set_prop(struct power_supply *psy,
 		rc = smblib_toggle_stat(chg, val->intval);
 		break;
 	default:
-		pr_debug("set prop %d is not supported\n", psp);
+		pr_err("set prop %d is not supported\n", psp);
 		rc = -EINVAL;
 		break;
 	}
@@ -1076,6 +1076,7 @@ static int smb2_dc_get_prop(struct power_supply *psy,
 		rc = smblib_get_prop_dc_online(chg, val);
 		break;
 	case POWER_SUPPLY_PROP_INPUT_CURRENT_NOW:
+		//rc = smblib_get_prop_dc_current_now(chg, val);
 		val->intval = chg->dc_input_current_now;
 		break;
 	case POWER_SUPPLY_PROP_CURRENT_MAX:
@@ -1202,7 +1203,7 @@ static int smb2_get_prop_wireless_signal(struct smb_charger *chg,
 	return rc;
 }
 
-static int smb2_get_prop_wireless_type(struct smb_charger *chg,
+static int smb2_get_prop_wirless_type(struct smb_charger *chg,
 				union power_supply_propval *val)
 {
 	chg->idtp_psy = power_supply_get_by_name("idt");
@@ -1213,9 +1214,9 @@ static int smb2_get_prop_wireless_type(struct smb_charger *chg,
 	return 1;
 }
 
-/*****************************
+/*************************
  * WIRELESS PSY REGISTRATION *
- *****************************/
+ *************************/
 
 static enum power_supply_property smb2_wireless_props[] = {
 	POWER_SUPPLY_PROP_WIRELESS_VERSION,
@@ -1265,7 +1266,7 @@ static int smb2_wireless_get_prop(struct power_supply *psy,
 		val->intval = 1;
 		break;
 	case POWER_SUPPLY_PROP_TX_ADAPTER:
-		smb2_get_prop_wireless_type(chg, val);
+		smb2_get_prop_wirless_type(chg, val);
 		break;
 	default:
 		return -EINVAL;
@@ -1318,11 +1319,14 @@ static int smb2_init_wireless_psy(struct smb2 *chip)
 	return 0;
 }
 
+
+
 /*************************
  * BATT PSY REGISTRATION *
  *************************/
 
 static enum power_supply_property smb2_batt_props[] = {
+	POWER_SUPPLY_PROP_CHARGING_ENABLED,
 	POWER_SUPPLY_PROP_INPUT_SUSPEND,
 	POWER_SUPPLY_PROP_STATUS,
 	POWER_SUPPLY_PROP_HEALTH,
@@ -1379,6 +1383,9 @@ static int smb2_batt_get_prop(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_PRESENT:
 		rc = smblib_get_prop_batt_present(chg, val);
+		break;
+	case POWER_SUPPLY_PROP_CHARGING_ENABLED:
+		val->intval = !get_effective_result(chg->chg_disable_votable);
 		break;
 	case POWER_SUPPLY_PROP_INPUT_SUSPEND:
 		rc = smblib_get_prop_input_suspend(chg, val);
@@ -1486,8 +1493,8 @@ static int smb2_batt_get_prop(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_CURRENT_NOW:
 		rc = smblib_get_prop_from_bms(chg, psp, val);
-		if (!rc)
-			val->intval *= (-1);
+	/*	if (!rc)
+			val->intval *= (-1);*/
 		break;
 	case POWER_SUPPLY_PROP_FCC_STEPPER_ENABLE:
 		val->intval = chg->fcc_stepper_enable;
@@ -1515,6 +1522,9 @@ static int smb2_batt_set_prop(struct power_supply *psy,
 	switch (prop) {
 	case POWER_SUPPLY_PROP_STATUS:
 		rc = smblib_set_prop_batt_status(chg, val);
+		break;
+	case POWER_SUPPLY_PROP_CHARGING_ENABLED:
+		vote(chg->chg_disable_votable, USER_VOTER, !!!val->intval, 0);
 		break;
 	case POWER_SUPPLY_PROP_INPUT_SUSPEND:
 		rc = smblib_set_prop_input_suspend(chg, val);
@@ -1611,6 +1621,7 @@ static int smb2_batt_prop_is_writeable(struct power_supply *psy,
 {
 	switch (psp) {
 	case POWER_SUPPLY_PROP_STATUS:
+	case POWER_SUPPLY_PROP_CHARGING_ENABLED:
 	case POWER_SUPPLY_PROP_INPUT_SUSPEND:
 	case POWER_SUPPLY_PROP_SYSTEM_TEMP_LEVEL:
 	case POWER_SUPPLY_PROP_CAPACITY:
@@ -1834,7 +1845,8 @@ static int smb2_configure_typec(struct smb_charger *chg)
 	 * over-current happens
 	 */
 	rc = smblib_masked_write(chg, TYPE_C_CFG_REG,
-			FACTORY_MODE_DETECTION_EN_BIT | VCONN_OC_CFG_BIT, 0);
+			FACTORY_MODE_DETECTION_EN_BIT
+			| VCONN_OC_CFG_BIT, 0);
 	if (rc < 0) {
 		dev_err(chg->dev, "Couldn't configure Type-C rc=%d\n", rc);
 		return rc;
@@ -2847,52 +2859,6 @@ static void smb2_create_debugfs(struct smb2 *chip)
 
 #endif
 
-#include <linux/kobject.h>
-
-static struct smb_charger *global_smb_chg = NULL;
-static int bypass_charging_val = 0;
-
-static ssize_t bypass_charging_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
-{
-	return sprintf(buf, "%d\n", bypass_charging_val);
-}
-
-static ssize_t bypass_charging_store(struct kobject *kobj, struct kobj_attribute *attr, const char *buf, size_t count)
-{
-	int val;
-	if (sscanf(buf, "%d", &val) == 1) {
-		bypass_charging_val = !!val; /* 1 = bypass on (charging disabled), 0 = bypass off (normal) */
-		if (global_smb_chg && global_smb_chg->chg_disable_votable) {
-			vote(global_smb_chg->chg_disable_votable, "BYPASS_CHARGE_VOTER", bypass_charging_val, 0);
-		}
-	}
-	return count;
-}
-
-static struct kobj_attribute bypass_charging_attr = __ATTR(bypass_charging, 0664, bypass_charging_show, bypass_charging_store);
-
-static struct attribute *bypass_charge_attrs[] = {
-	&bypass_charging_attr.attr,
-	NULL,
-};
-
-static struct attribute_group bypass_charge_attr_group = {
-	.attrs = bypass_charge_attrs,
-};
-
-static struct kobject *bypass_charge_kobj;
-
-static void bypass_charge_sysfs_init(struct smb_charger *chg)
-{
-	global_smb_chg = chg;
-	bypass_charge_kobj = kobject_create_and_add("bypass_charge", kernel_kobj);
-	if (bypass_charge_kobj) {
-		if (sysfs_create_group(bypass_charge_kobj,
-				       &bypass_charge_attr_group))
-			pr_err("failed to create bypass_charge sysfs group\n");
-	}
-}
-
 static int smb2_probe(struct platform_device *pdev)
 {
 	struct smb2 *chip;
@@ -3074,8 +3040,6 @@ static int smb2_probe(struct platform_device *pdev)
 	pr_info("QPNP SMB2 probed successfully usb:present=%d type=%d batt:present = %d health = %d charge = %d\n",
 		usb_present, chg->real_charger_type,
 		batt_present, batt_health, batt_charge_type);
-
-	bypass_charge_sysfs_init(chg);
 	schedule_delayed_work(&chg->reg_work, 60 * HZ);
 	return rc;
 
@@ -3139,7 +3103,6 @@ static void smb2_shutdown(struct platform_device *pdev)
 	smblib_masked_write(chg, USBIN_OPTIONS_1_CFG_REG,
 				 AUTO_SRC_DETECT_BIT, AUTO_SRC_DETECT_BIT);
 }
-
 #ifdef CONFIG_FB
 static int smblib_suspend(struct device *dev)
 {
@@ -3169,7 +3132,6 @@ static const struct dev_pm_ops smb2_pm_ops = {
 	.resume		= smblib_resume,
 };
 #endif
-
 static const struct of_device_id match_table[] = {
 	{ .compatible = "qcom,qpnp-smb2", },
 	{ },
@@ -3187,6 +3149,7 @@ static struct platform_driver smb2_driver = {
 	.probe		= smb2_probe,
 	.remove		= smb2_remove,
 	.shutdown	= smb2_shutdown,
+
 };
 module_platform_driver(smb2_driver);
 

@@ -20,7 +20,7 @@
 #endif
 
 #ifdef CONFIG_USB_CONFIGFS_F_ACC
-extern int acc_ctrlrequest(struct usb_composite_dev *cdev,
+extern int acc_ctrlrequest_composite(struct usb_composite_dev *cdev,
 				const struct usb_ctrlrequest *ctrl);
 void acc_disconnect(void);
 #endif
@@ -155,7 +155,6 @@ static int usb_string_copy(const char *s, char **s_copy)
 	char *str;
 	char *copy = *s_copy;
 	ret = strlen(s);
-
 	if (ret > USB_MAX_STRING_LEN)
 		return -EOVERFLOW;
 
@@ -1432,7 +1431,7 @@ err_comp_cleanup:
 	return ret;
 }
 
-static int smblib_cancel_recheck(void)
+static int smblib_canncel_recheck(void)
 {
 	union power_supply_propval pval = {0};
 	struct power_supply     *usb_psy = NULL;
@@ -1440,7 +1439,7 @@ static int smblib_cancel_recheck(void)
 	if (!usb_psy) {
 		usb_psy = power_supply_get_by_name("usb");
 		if (!usb_psy) {
-			pr_err("Could not get usb psy by cancel recheck\n");
+			pr_err("Could not get usb psy by canncel recheck\n");
 			return -ENODEV;
 		}
 	}
@@ -1489,7 +1488,7 @@ static void android_work(struct work_struct *data)
 		kobject_uevent_env(&gi->dev->kobj,
 					KOBJ_CHANGE, configured);
 		pr_info("%s: sent uevent %s\n", __func__, configured[0]);
-		smblib_cancel_recheck();
+		smblib_canncel_recheck();
 		uevent_sent = true;
 	}
 
@@ -1665,7 +1664,7 @@ static int android_setup(struct usb_gadget *gadget,
 
 #ifdef CONFIG_USB_CONFIGFS_F_ACC
 	if (value < 0)
-		value = acc_ctrlrequest(cdev, c);
+		value = acc_ctrlrequest_composite(cdev, c);
 #endif
 
 	if (value < 0)

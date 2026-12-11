@@ -1,5 +1,5 @@
 /* Copyright (c) 2016-2017, 2019 The Linux Foundation. All rights reserved.
- * Copyright (C) 2018 XiaoMi, Inc.
+ * Copyright (C) 2019 XiaoMi, Inc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -875,7 +875,6 @@
 		polling-delay = <0>;
 		thermal-sensors = <&pmi8998_tz>;
 		wake-capable-sensor;
-		disable-thermal-zone;
 
 		trips {
 			pmi8998_trip0: pmi8998-trip0 {

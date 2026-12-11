@@ -12,6 +12,7 @@
 #include <linux/cred.h>
 #include <linux/slab.h>
 #include <linux/sched.h>
+#include <linux/sched/coredump.h>
 #include <linux/key.h>
 #include <linux/keyctl.h>
 #include <linux/init_task.h>
@@ -187,7 +188,7 @@ void exit_creds(struct task_struct *tsk)
  * The caller must also make sure task doesn't get deleted, either by holding a
  * ref on task or by holding tasklist_lock to prevent it from being unlinked.
  */
-__visible const struct cred *get_task_cred(struct task_struct *task)
+const struct cred *get_task_cred(struct task_struct *task)
 {
 	const struct cred *cred;
 
@@ -243,7 +244,7 @@ error:
  *
  * Call commit_creds() or abort_creds() to clean up.
  */
-__visible struct cred *prepare_creds(void)
+struct cred *prepare_creds(void)
 {
 	struct task_struct *task = current;
 	const struct cred *old;
@@ -423,7 +424,7 @@ static bool cred_cap_issubset(const struct cred *set, const struct cred *subset)
  * Always returns 0 thus allowing this function to be tail-called at the end
  * of, say, sys_setgid().
  */
-__visible int commit_creds(struct cred *new)
+int commit_creds(struct cred *new)
 {
 	struct task_struct *task = current;
 	const struct cred *old = task->real_cred;

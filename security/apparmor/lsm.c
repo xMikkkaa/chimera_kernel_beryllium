@@ -498,8 +498,8 @@ static int apparmor_getprocattr(struct task_struct *task, char *name,
 	return error;
 }
 
-static int apparmor_setprocattr(struct task_struct *task, char *name,
-				void *value, size_t size)
+static int apparmor_setprocattr(const char *name, void *value,
+				size_t size)
 {
 	struct common_audit_data sa;
 	struct apparmor_audit_data aad = {0,};
@@ -509,9 +509,6 @@ static int apparmor_setprocattr(struct task_struct *task, char *name,
 
 	if (size == 0)
 		return -EINVAL;
-	/* task can only write its own attributes */
-	if (current != task)
-		return -EACCES;
 
 	/* AppArmor requires that the buffer must be null terminated atm */
 	if (args[size - 1] != '\0') {
@@ -869,39 +866,39 @@ static int __init set_init_cxt(void)
 
 static void destroy_buffers(void)
 {
- 	u32 i, j;
+	u32 i, j;
 
- 	for_each_possible_cpu(i) {
- 		for_each_cpu_buffer(j) {
- 			kfree(per_cpu(aa_buffers, i).buf[j]);
- 			per_cpu(aa_buffers, i).buf[j] = NULL;
- 		}
- 	}
+	for_each_possible_cpu(i) {
+		for_each_cpu_buffer(j) {
+			kfree(per_cpu(aa_buffers, i).buf[j]);
+			per_cpu(aa_buffers, i).buf[j] = NULL;
+		}
+	}
 }
 
 static int __init alloc_buffers(void)
 {
- 	u32 i, j;
+	u32 i, j;
 
- 	for_each_possible_cpu(i) {
- 		for_each_cpu_buffer(j) {
- 			char *buffer;
+	for_each_possible_cpu(i) {
+		for_each_cpu_buffer(j) {
+			char *buffer;
 
- 			if (cpu_to_node(i) > num_online_nodes())
- 				/* fallback to kmalloc for offline nodes */
- 				buffer = kmalloc(aa_g_path_max, GFP_KERNEL);
- 			else
- 				buffer = kmalloc_node(aa_g_path_max, GFP_KERNEL,
- 						      cpu_to_node(i));
- 			if (!buffer) {
- 				destroy_buffers();
- 				return -ENOMEM;
- 			}
- 			per_cpu(aa_buffers, i).buf[j] = buffer;
- 		}
- 	}
+			if (cpu_to_node(i) > num_online_nodes())
+				/* fallback to kmalloc for offline nodes */
+				buffer = kmalloc(aa_g_path_max, GFP_KERNEL);
+			else
+				buffer = kmalloc_node(aa_g_path_max, GFP_KERNEL,
+						      cpu_to_node(i));
+			if (!buffer) {
+				destroy_buffers();
+				return -ENOMEM;
+			}
+			per_cpu(aa_buffers, i).buf[j] = buffer;
+		}
+	}
 
- 	return 0;
+	return 0;
 }
 
 static int __init apparmor_init(void)
@@ -921,10 +918,10 @@ static int __init apparmor_init(void)
 	}
 
 	error = alloc_buffers();
- 	if (error) {
- 		AA_ERROR("Unable to allocate work buffers\n");
- 		goto buffers_out;
- 	}
+	if (error) {
+		AA_ERROR("Unable to allocate work buffers\n");
+		goto buffers_out;
+	}
 
 	error = set_init_cxt();
 	if (error) {
@@ -932,7 +929,8 @@ static int __init apparmor_init(void)
 		aa_free_root_ns();
 		goto buffers_out;
 	}
-	security_add_hooks(apparmor_hooks, ARRAY_SIZE(apparmor_hooks));
+	security_add_hooks(apparmor_hooks, ARRAY_SIZE(apparmor_hooks),
+				"apparmor");
 
 	/* Report that AppArmor successfully initialized */
 	apparmor_initialized = 1;
@@ -946,7 +944,7 @@ static int __init apparmor_init(void)
 	return error;
 
 buffers_out:
- 	destroy_buffers();
+	destroy_buffers();
 
 alloc_out:
 	aa_destroy_aafs();

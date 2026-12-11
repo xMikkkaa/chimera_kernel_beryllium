@@ -1,5 +1,5 @@
 /* Copyright (c) 2016-2020, The Linux Foundation. All rights reserved.
- * Copyright (C) 2018-2019 XiaoMi, Inc.
+ * Copyright (C) 2019 XiaoMi, Inc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -39,7 +39,7 @@ static u32 dither_matrix[DITHER_MATRIX_SZ] = {
 	15, 7, 13, 5, 3, 11, 1, 9, 12, 4, 14, 6, 0, 8, 2, 10
 };
 
-struct sde_connector *primary_c_conn = NULL;
+struct sde_connector *primary_c_conn;
 
 static const struct drm_prop_enum_list e_topology_name[] = {
 	{SDE_RM_TOPOLOGY_NONE,	"sde_none"},
@@ -1388,17 +1388,24 @@ void sde_connector_commit_reset(struct drm_connector *connector, ktime_t ts)
 static void sde_connector_update_hdr_props(struct drm_connector *connector)
 {
 	struct sde_connector *c_conn = to_sde_connector(connector);
-	struct drm_msm_ext_hdr_properties hdr = {0};
+	struct drm_msm_ext_hdr_properties hdr = {};
 
-	hdr.hdr_metadata_type_one = connector->hdr_metadata_type_one ? 1 : 0;
-	hdr.hdr_supported = connector->hdr_supported ? 1 : 0;
-	hdr.hdr_eotf = connector->hdr_eotf;
-	hdr.hdr_max_luminance = connector->hdr_max_luminance;
-	hdr.hdr_avg_luminance = connector->hdr_avg_luminance;
-	hdr.hdr_min_luminance = connector->hdr_min_luminance;
+	hdr.hdr_supported = connector->hdr_supported;
 
-	msm_property_set_blob(&c_conn->property_info, &c_conn->blob_ext_hdr,
-			&hdr, sizeof(hdr), CONNECTOR_PROP_EXT_HDR_INFO);
+	if (hdr.hdr_supported) {
+		hdr.hdr_eotf = connector->hdr_eotf;
+		hdr.hdr_metadata_type_one = connector->hdr_metadata_type_one;
+		hdr.hdr_max_luminance = connector->hdr_max_luminance;
+		hdr.hdr_avg_luminance = connector->hdr_avg_luminance;
+		hdr.hdr_min_luminance = connector->hdr_min_luminance;
+
+		msm_property_set_blob(&c_conn->property_info,
+			      &c_conn->blob_ext_hdr,
+			      &hdr,
+			      sizeof(hdr),
+			      CONNECTOR_PROP_EXT_HDR_INFO);
+
+	}
 }
 
 static enum drm_connector_status
@@ -1840,8 +1847,7 @@ static int sde_connector_get_modes(struct drm_connector *connector)
 		return 0;
 	}
 
-	if (c_conn->hdr_capable)
-		sde_connector_update_hdr_props(connector);
+	sde_connector_update_hdr_props(connector);
 
 	return mode_count;
 }
@@ -2423,8 +2429,6 @@ struct drm_connector *sde_connector_init(struct drm_device *dev,
 
 	if (connector_type == DRM_MODE_CONNECTOR_DisplayPort) {
 		struct drm_msm_ext_hdr_properties hdr = {0};
-
-		c_conn->hdr_capable = true;
 
 		msm_property_install_blob(&c_conn->property_info,
 				"ext_hdr_properties",

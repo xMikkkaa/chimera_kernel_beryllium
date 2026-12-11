@@ -50,6 +50,7 @@ config SMB1355_SLAVE_CHARGER
 	  The driver reports the charger status via the power supply framework.
 	  A charger status change triggers an IRQ via the device STAT pin.
 
+# Xiaomi
 config IDT_P9220
 	tristate "idtp9220 wireless Charger"
 	depends on I2C

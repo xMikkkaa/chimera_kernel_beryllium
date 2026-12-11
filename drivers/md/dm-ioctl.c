@@ -19,6 +19,7 @@
 #include <linux/nospec.h>
 
 #include <asm/uaccess.h>
+#include <linux/sched/mm.h>
 
 #define DM_MSG_PREFIX "ioctl"
 #define DM_DRIVER_EMAIL "dm-devel@redhat.com"
@@ -1797,7 +1798,7 @@ static int ctl_ioctl(uint command, struct dm_ioctl __user *user)
 	int ioctl_flags;
 	int param_flags;
 	unsigned int cmd;
-	struct dm_ioctl *param;
+	struct dm_ioctl *uninitialized_var(param);
 	ioctl_fn fn = NULL;
 	size_t input_param_size;
 	struct dm_ioctl param_kernel;

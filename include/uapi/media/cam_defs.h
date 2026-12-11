@@ -25,11 +25,10 @@
 
 #define CAM_EXT_OPCODE_BASE                     0x200
 #define CAM_CONFIG_DEV_EXTERNAL                 (CAM_EXT_OPCODE_BASE + 0x1)
-
-/* camera ir op codes*/
+/*camera ir op codes*/
 #define CAM_IR_UPDATE                           (CAM_EXT_OPCODE_BASE + 0x2)
 #define CAM_IR_GET_POWER_STATE                  (CAM_EXT_OPCODE_BASE + 0x3)
-#define CAM_IR_LUMA_READ                        (CAM_EXT_OPCODE_BASE + 0x4)
+#define CAM_IR_LUMA_READ                          (CAM_EXT_OPCODE_BASE + 0x4)
 
 /* camera handle type */
 #define CAM_HANDLE_USER_POINTER                 1

@@ -26,6 +26,8 @@
 #include <linux/kprobes.h>
 #include <linux/stat.h>
 #include <linux/uaccess.h>
+#include <linux/sched/task_stack.h>
+#include <linux/sched/signal.h>
 
 #include <asm/cpufeature.h>
 #include <asm/cputype.h>

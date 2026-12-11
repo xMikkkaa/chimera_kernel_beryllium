@@ -3,6 +3,7 @@
 #include <linux/poll.h>
 #include <linux/ns_common.h>
 #include <linux/fs_pin.h>
+#include <linux/susfs.h>
 
 struct mnt_namespace {
 	atomic_t		count;
@@ -127,6 +128,8 @@ struct proc_mounts {
 	void *cached_mount;
 	u64 cached_event;
 	loff_t cached_index;
+	struct susfs_mnt_id_map susfs_id_map;
+	struct susfs_mnt_id_map susfs_peer_map;
 };
 
 extern const struct seq_operations mounts_op;

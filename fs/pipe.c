@@ -22,6 +22,7 @@
 #include <linux/syscalls.h>
 #include <linux/fcntl.h>
 #include <linux/memcontrol.h>
+#include <linux/sched/signal.h>
 
 #include <asm/uaccess.h>
 #include <asm/ioctls.h>

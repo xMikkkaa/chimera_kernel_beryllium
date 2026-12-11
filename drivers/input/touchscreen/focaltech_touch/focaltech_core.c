@@ -41,11 +41,9 @@
 #include <linux/earlysuspend.h>
 #define FTS_SUSPEND_LEVEL 1	/* Early-suspend level */
 #endif
-#include <linux/hwinfo.h>
 #ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE
 #include "../xiaomi/xiaomi_touch.h"
 #endif
-#include <linux/cpu.h>
 
 /*****************************************************************************
 * Private constant and macro definitions using #define
@@ -654,7 +652,7 @@ static void fts_release_all_finger(void)
  * Output:
  * Return: return 0 if success
  ***********************************************************************/
-static __always_inline int fts_input_report_key(struct fts_ts_data *data, int index)
+static int fts_input_report_key(struct fts_ts_data *data, int index)
 {
 	u32 ik;
 	int id = data->events[index].id;
@@ -686,7 +684,7 @@ static __always_inline int fts_input_report_key(struct fts_ts_data *data, int in
 }
 
 #if FTS_MT_PROTOCOL_B_EN
-static __always_inline int fts_input_report_b(struct fts_ts_data *data)
+static int fts_input_report_b(struct fts_ts_data *data)
 {
 	int i = 0;
 	int uppoint = 0;
@@ -835,7 +833,7 @@ static int fts_input_report_a(struct fts_ts_data *data)
 *  Output:
 *  Return: return 0 if succuss
 *****************************************************************************/
-static __always_inline int fts_read_touchdata(struct fts_ts_data *data)
+static int fts_read_touchdata(struct fts_ts_data *data)
 {
 	int ret = 0;
 	int i = 0;
@@ -845,7 +843,6 @@ static __always_inline int fts_read_touchdata(struct fts_ts_data *data)
 	int max_touch_num = data->pdata->max_touch_number;
 	u8 *buf = data->point_buf;
 	struct i2c_client *client = data->client;
-	struct sched_param param = { .sched_priority = MAX_USER_RT_PRIO / 2 };
 
 #if FTS_GESTURE_EN
 	if (0 == fts_gesture_readdata(data)) {
@@ -862,8 +859,6 @@ static __always_inline int fts_read_touchdata(struct fts_ts_data *data)
 		fts_read_palm_data();
 #endif
 
-	sched_setscheduler(current, SCHED_FIFO, &param);
-
 	data->point_num = 0;
 	data->touch_point = 0;
 
@@ -871,7 +866,7 @@ static __always_inline int fts_read_touchdata(struct fts_ts_data *data)
 	buf[0] = 0x00;
 
 	ret = fts_i2c_read(data->client, buf, 1, buf, data->pnt_buf_size);
-	if (unlikely(ret < 0)) {
+	if (ret < 0) {
 		FTS_ERROR("read touchdata failed, ret:%d", ret);
 		return ret;
 	}
@@ -919,13 +914,28 @@ static __always_inline int fts_read_touchdata(struct fts_ts_data *data)
 			return -EIO;
 		}
 	}
-
-	if (unlikely(data->touch_point == 0)) {
+	if (data->touch_point == 0) {
 		FTS_INFO("no touch point information");
 		return -EIO;
 	}
 
 	return 0;
+}
+
+/*****************************************************************************
+*  Name: fts_report_event
+*  Brief:
+*  Input:
+*  Output:
+*  Return:
+*****************************************************************************/
+static void fts_report_event(struct fts_ts_data *data)
+{
+#if FTS_MT_PROTOCOL_B_EN
+	fts_input_report_b(data);
+#else
+	fts_input_report_a(data);
+#endif
 }
 
 /*****************************************************************************
@@ -940,7 +950,7 @@ static irqreturn_t fts_ts_interrupt(int irq, void *data)
 	int ret = 0;
 	struct fts_ts_data *ts_data = (struct fts_ts_data *)data;
 
-	if (unlikely(!ts_data)) {
+	if (!ts_data) {
 		FTS_ERROR("[INTR]: Invalid fts_ts_data");
 		return IRQ_HANDLED;
 	}
@@ -948,7 +958,7 @@ static irqreturn_t fts_ts_interrupt(int irq, void *data)
 	fts_esdcheck_set_intr(1);
 #endif
 
-	if (unlikely(ts_data->dev_pm_suspend)) {
+	if (ts_data->dev_pm_suspend) {
 		ret = wait_for_completion_timeout(&ts_data->dev_pm_suspend_completion, msecs_to_jiffies(700));
 		if (!ret) {
 			FTS_ERROR("system(i2c) can't finished resuming procedure, skip it");
@@ -957,13 +967,9 @@ static irqreturn_t fts_ts_interrupt(int irq, void *data)
 	}
 
 	ret = fts_read_touchdata(ts_data);
-	if (likely(ret == 0)) {
+	if (ret == 0) {
 		mutex_lock(&ts_data->report_mutex);
-#if FTS_MT_PROTOCOL_B_EN
-		fts_input_report_b(data);
-#else
-		fts_input_report_a(data);
-#endif
+		fts_report_event(ts_data);
 		mutex_unlock(&ts_data->report_mutex);
 	}
 #if FTS_ESDCHECK_EN
@@ -994,7 +1000,7 @@ static int fts_irq_registration(struct fts_ts_data *ts_data)
 		pdata->irq_gpio_flags = IRQF_TRIGGER_FALLING;
 	FTS_INFO("irq flag:%x", pdata->irq_gpio_flags);
 	ret =
-	    request_threaded_irq(ts_data->irq, NULL, fts_ts_interrupt, pdata->irq_gpio_flags | IRQF_ONESHOT | IRQF_PERF_CRITICAL,
+	    request_threaded_irq(ts_data->irq, NULL, fts_ts_interrupt, pdata->irq_gpio_flags | IRQF_ONESHOT,
 				 ts_data->client->name, ts_data);
 
 	return ret;
@@ -1908,14 +1914,10 @@ static int fb_notifier_callback(struct notifier_block *self, unsigned long event
 		blank = evdata->data;
 		flush_workqueue(fts_data->event_wq);
 
-		if (*blank == DRM_BLANK_UNBLANK){
-			irq_set_affinity(fts_data->irq, cpu_perf_mask);
+		if (*blank == DRM_BLANK_UNBLANK)
 			queue_work(fts_data->event_wq, &fts_data->resume_work);
-		}
-		else if (*blank == DRM_BLANK_POWERDOWN){
-			irq_set_affinity(fts_data->irq, cpumask_of(0));
+		else if (*blank == DRM_BLANK_POWERDOWN)
 			queue_work(fts_data->event_wq, &fts_data->suspend_work);
-		}
 	}
 
 	return 0;
@@ -2195,8 +2197,6 @@ static int fts_ts_probe(struct i2c_client *client, const struct i2c_device_id *i
 		FTS_ERROR("request irq failed");
 		goto err_event_wq;
 	}
-	else
-		irq_set_affinity(fts_data->irq, cpu_perf_mask);
 #if FTS_AUTO_UPGRADE_EN
 	ret = fts_fwupg_init(ts_data);
 	if (ret) {
@@ -2242,8 +2242,6 @@ static int fts_ts_probe(struct i2c_client *client, const struct i2c_device_id *i
 #endif
 	xiaomitouch_register_modedata(&xiaomi_touch_interfaces);
 #endif
-	update_hardware_info(TYPE_TOUCH, 3);
-	update_hardware_info(TYPE_TP_MAKER, ts_data->lockdown_info[0] - 0x30);
 
 	FTS_FUNC_EXIT();
 	return 0;

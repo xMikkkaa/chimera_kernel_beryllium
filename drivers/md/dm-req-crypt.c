@@ -231,7 +231,7 @@ static void req_crypt_dec_pending_encrypt(struct req_dm_crypt_io *io)
 	atomic_dec(&io->pending);
 
 	if (error < 0) {
-		dm_kill_unmapped_request(clone, error);
+		dm_kill_unmapped_request(clone, errno_to_blk_status(error));
 		mempool_free(io, req_io_pool);
 	} else
 		dm_dispatch_request(clone);
@@ -268,7 +268,7 @@ static void req_crypt_dec_pending_decrypt(struct req_dm_crypt_io *io)
 	}
 
 	/* Should never get here if io or Clone is NULL */
-	dm_end_request(clone, error);
+	dm_end_request(clone, errno_to_blk_status(error));
 	atomic_dec(&io->pending);
 	mempool_free(io, req_io_pool);
 }
@@ -453,7 +453,7 @@ static void req_cryptd_crypt_read_plain(struct req_dm_crypt_io *io)
 
 	clone = io->cloned_request;
 
-	dm_end_request(clone, error);
+	dm_end_request(clone, errno_to_blk_status(error));
 	mempool_free(io, req_io_pool);
 }
 
@@ -873,7 +873,7 @@ static inline void req_crypt_blk_partition_remap(struct bio *bio)
  * free the request once done.
  */
 static int req_crypt_endio(struct dm_target *ti, struct request *clone,
-			    int error, union map_info *map_context)
+			    blk_status_t error, union map_info *map_context)
 {
 	int err = 0;
 	struct req_iterator iter1;
@@ -883,7 +883,7 @@ static int req_crypt_endio(struct dm_target *ti, struct request *clone,
 	/* If it is for ICE, free up req_io and return */
 	if (encryption_mode == DM_REQ_CRYPT_ENCRYPTION_MODE_TRANSPARENT) {
 		mempool_free(req_io, req_io_pool);
-		err = error;
+		err = blk_status_to_errno(error);
 		goto submit_request;
 	}
 
@@ -898,7 +898,7 @@ static int req_crypt_endio(struct dm_target *ti, struct request *clone,
 		mempool_free(req_io, req_io_pool);
 		goto submit_request;
 	} else if (rq_data_dir(clone) == READ) {
-		req_io->error = error;
+		req_io->error = blk_status_to_errno(error);
 		req_cryptd_queue_crypt(req_io);
 		err = DM_ENDIO_INCOMPLETE;
 		goto submit_request;

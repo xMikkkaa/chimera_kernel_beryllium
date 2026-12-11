@@ -62,13 +62,12 @@
 #include <linux/nsproxy.h>
 #include <linux/ptrace.h>
 #include <linux/sched/rt.h>
+#include <linux/sched/wake_q.h>
+#include <linux/sched/mm.h>
 #include <linux/hugetlb.h>
 #include <linux/freezer.h>
 #include <linux/bootmem.h>
 #include <linux/fault-inject.h>
-#ifdef CONFIG_SCHED_BORE
-#include <linux/sched/bore.h>
-#endif /* CONFIG_SCHED_BORE */
 
 #include <asm/futex.h>
 
@@ -229,7 +228,7 @@ struct futex_pi_state {
  * @requeue_pi_key:	the requeue_pi target futex key
  * @bitset:		bitset for the optional bitmasked wakeup
  *
- * We use this hashed waitqueue, instead of a normal wait_queue_t, so
+ * We use this hashed waitqueue, instead of a normal wait_queue_entry_t, so
  * we can wake only the relevant ones (hashed queues may be shared).
  *
  * A futex_q has a woken state, just like tasks have TASK_RUNNING.
@@ -350,7 +349,7 @@ static inline void compat_exit_robust_list(struct task_struct *curr) { }
 
 static inline void futex_get_mm(union futex_key *key)
 {
-	atomic_inc(&key->private.mm->mm_count);
+	mmgrab(key->private.mm);
 	/*
 	 * Ensure futex_get_mm() implies a full barrier such that
 	 * get_futex_key() implies a full barrier. This is relied upon
@@ -907,23 +906,6 @@ static void put_pi_state(struct futex_pi_state *pi_state)
 	}
 }
 
-/*
- * Look up the task based on what TID userspace gave us.
- * We dont trust it.
- */
-static struct task_struct *futex_find_get_task(pid_t pid)
-{
-	struct task_struct *p;
-
-	rcu_read_lock();
-	p = find_task_by_vpid(pid);
-	if (p)
-		get_task_struct(p);
-
-	rcu_read_unlock();
-
-	return p;
-}
 
 /*
  * This task is holding PI mutexes at exit time => bad.
@@ -1314,7 +1296,7 @@ static int attach_to_pi_owner(u32 __user *uaddr, u32 uval, union futex_key *key,
 	 */
 	if (!pid)
 		return -EAGAIN;
-	p = futex_find_get_task(pid);
+	p = find_get_task_by_vpid(pid);
 	if (!p)
 		return handle_exit_race(uaddr, uval, NULL);
 
@@ -1411,7 +1393,7 @@ static int lookup_pi_state(u32 __user *uaddr, u32 uval,
 static int lock_pi_update_atomic(u32 __user *uaddr, u32 uval, u32 newval)
 {
 	int err;
-	u32 curval;
+	u32 uninitialized_var(curval);
 
 	if (unlikely(should_fail_futex(true)))
 		return -EFAULT;
@@ -1581,10 +1563,10 @@ static void mark_wake_futex(struct wake_q_head *wake_q, struct futex_q *q)
  */
 static int wake_futex_pi(u32 __user *uaddr, u32 uval, struct futex_pi_state *pi_state)
 {
-	u32 curval, newval;
+	u32 uninitialized_var(curval), newval;
 	struct task_struct *new_owner;
-	bool deboost = false;
-	WAKE_Q(wake_q);
+	bool postunlock = false;
+	DEFINE_WAKE_Q(wake_q);
 	int ret = 0;
 
 	new_owner = rt_mutex_next_owner(&pi_state->pi_mutex);
@@ -1634,16 +1616,14 @@ static int wake_futex_pi(u32 __user *uaddr, u32 uval, struct futex_pi_state *pi_
 		 * not fail.
 		 */
 		pi_state_update_owner(pi_state, new_owner);
-		deboost = __rt_mutex_futex_unlock(&pi_state->pi_mutex, &wake_q);
+		postunlock = __rt_mutex_futex_unlock(&pi_state->pi_mutex, &wake_q);
 	}
 
 out_unlock:
 	raw_spin_unlock_irq(&pi_state->pi_mutex.wait_lock);
 
-	if (deboost) {
-		wake_up_q(&wake_q);
-		rt_mutex_adjust_prio(current);
-	}
+	if (postunlock)
+		rt_mutex_postunlock(&wake_q);
 
 	return ret;
 }
@@ -1682,7 +1662,7 @@ futex_wake(u32 __user *uaddr, unsigned int flags, int nr_wake, u32 bitset)
 	struct futex_q *this, *next;
 	union futex_key key = FUTEX_KEY_INIT;
 	int ret;
-	WAKE_Q(wake_q);
+	DEFINE_WAKE_Q(wake_q);
 
 	if (!bitset)
 		return -EINVAL;
@@ -1783,7 +1763,7 @@ futex_wake_op(u32 __user *uaddr1, unsigned int flags, u32 __user *uaddr2,
 	struct futex_hash_bucket *hb1, *hb2;
 	struct futex_q *this, *next;
 	int ret, op_ret;
-	WAKE_Q(wake_q);
+	DEFINE_WAKE_Q(wake_q);
 
 retry:
 	ret = get_futex_key(uaddr1, flags & FLAGS_SHARED, &key1, VERIFY_READ);
@@ -2028,7 +2008,7 @@ static int futex_requeue(u32 __user *uaddr1, unsigned int flags,
 	struct futex_pi_state *pi_state = NULL;
 	struct futex_hash_bucket *hb1, *hb2;
 	struct futex_q *this, *next;
-	WAKE_Q(wake_q);
+	DEFINE_WAKE_Q(wake_q);
 
 	if (nr_wake < 0 || nr_requeue < 0)
 		return -EINVAL;
@@ -2723,15 +2703,8 @@ static void futex_wait_queue_me(struct futex_hash_bucket *hb, struct futex_q *q,
 		 * flagged for rescheduling. Only call schedule if there
 		 * is no timeout, or if it has yet to expire.
 		 */
-		if (!timeout || timeout->task) {
-#ifdef CONFIG_SCHED_BORE
-			current->bore.futex_waiting = true;
-#endif /* CONFIG_SCHED_BORE */
+		if (!timeout || timeout->task)
 			freezable_schedule();
-#ifdef CONFIG_SCHED_BORE
-			current->bore.futex_waiting = false;
-#endif /* CONFIG_SCHED_BORE */
-		}
 	}
 	__set_current_state(TASK_RUNNING);
 }
@@ -3092,7 +3065,7 @@ uaddr_faulted:
  */
 static int futex_unlock_pi(u32 __user *uaddr, unsigned int flags)
 {
-	u32 curval, uval, vpid = task_pid_vnr(current);
+	u32 uninitialized_var(curval), uval, vpid = task_pid_vnr(current);
 	union futex_key key = FUTEX_KEY_INIT;
 	struct futex_hash_bucket *hb;
 	struct futex_q *top_waiter;
@@ -3561,7 +3534,7 @@ err_unlock:
 static int handle_futex_death(u32 __user *uaddr, struct task_struct *curr,
 			      bool pi, bool pending_op)
 {
-	u32 uval, nval, mval;
+	u32 uval, uninitialized_var(nval), mval;
 	int err;
 
 	/* Futex address must be 32bit aligned */
@@ -3691,7 +3664,7 @@ static void exit_robust_list(struct task_struct *curr)
 	struct robust_list_head __user *head = curr->robust_list;
 	struct robust_list __user *entry, *next_entry, *pending;
 	unsigned int limit = ROBUST_LIST_LIMIT, pi, pip;
-	unsigned int next_pi;
+	unsigned int uninitialized_var(next_pi);
 	unsigned long futex_offset;
 	int rc;
 
@@ -3988,7 +3961,7 @@ void compat_exit_robust_list(struct task_struct *curr)
 	struct compat_robust_list_head __user *head = curr->compat_robust_list;
 	struct robust_list __user *entry, *next_entry, *pending;
 	unsigned int limit = ROBUST_LIST_LIMIT, pi, pip;
-	unsigned int next_pi;
+	unsigned int uninitialized_var(next_pi);
 	compat_uptr_t uentry, next_uentry, upending;
 	compat_long_t futex_offset;
 	int rc;
@@ -4187,338 +4160,3 @@ static int __init futex_init(void)
 	return 0;
 }
 core_initcall(futex_init);
-/**
- * struct futex_vector - Auxiliary struct for futex_waitv()
- * @w: Userspace provided data
- * @q: Kernel side data
- *
- * Struct used to build an array with all data need for futex_waitv()
- */
-struct futex_vector {
-	struct futex_waitv w;
-	struct futex_q q;
-};
-
-/* Mask of available flags for each futex in futex_waitv list */
-#define FUTEXV_WAITER_MASK (FUTEX_32 | FUTEX_PRIVATE_FLAG)
-
-/**
- * futex_parse_waitv - Parse a waitv array from userspace
- * @futexv:	Kernel side list of waiters to be filled
- * @uwaitv:     Userspace list to be parsed
- * @nr_futexes: Length of futexv
- *
- * Return: Error code on failure, 0 on success
- */
-static int futex_parse_waitv(struct futex_vector *futexv,
-			     struct futex_waitv __user *uwaitv,
-			     unsigned int nr_futexes)
-{
-	struct futex_waitv aux;
-	unsigned int i;
-
-	for (i = 0; i < nr_futexes; i++) {
-		if (copy_from_user(&aux, &uwaitv[i], sizeof(aux)))
-			return -EFAULT;
-
-		if ((aux.flags & ~FUTEXV_WAITER_MASK) || aux.__reserved)
-			return -EINVAL;
-
-		if (!(aux.flags & FUTEX_32))
-			return -EINVAL;
-
-		futexv[i].w.flags = aux.flags;
-		futexv[i].w.val = aux.val;
-		futexv[i].w.uaddr = aux.uaddr;
-		futexv[i].q = futex_q_init;
-	}
-
-	return 0;
-}
-
-/**
- * unqueue_multiple - Remove various futexes from their hash bucket
- * @v:	   The list of futexes to unqueue
- * @count: Number of futexes in the list
- *
- * Helper to unqueue a list of futexes. This can't fail.
- *
- * Return:
- *  - >=0 - Index of the last futex that was awoken;
- *  - -1  - No futex was awoken
- */
-static int unqueue_multiple(struct futex_vector *v, int count)
-{
-	int ret = -1, i;
-
-	for (i = 0; i < count; i++) {
-		if (!unqueue_me(&v[i].q))
-			ret = i;
-	}
-
-	return ret;
-}
-
-/**
- * futex_wait_multiple_setup - Prepare to wait and enqueue multiple futexes
- * @vs:		The futex list to wait on
- * @count:	The size of the list
- * @woken:	Index of the last woken futex, if any. Used to notify the
- *		caller that it can return this index to userspace (return parameter)
- *
- * Prepare multiple futexes in a single step and enqueue them. This may fail if
- * the futex list is invalid or if any futex was already awoken. On success the
- * task is ready to interruptible sleep.
- *
- * Return:
- *  -  1 - One of the futexes was woken by another thread
- *  -  0 - Success
- *  - <0 - -EFAULT, -EWOULDBLOCK or -EINVAL
- */
-static int futex_wait_multiple_setup(struct futex_vector *vs, int count, int *woken)
-{
-	struct futex_hash_bucket *hb;
-	bool retry = false;
-	int ret, i;
-	u32 uval;
-
-	/*
-	 * Enqueuing multiple futexes is tricky, because we need to enqueue
-	 * each futex on the list before dealing with the next one to avoid
-	 * deadlocking on the hash bucket. But, before enqueuing, we need to
-	 * make sure that current->state is TASK_INTERRUPTIBLE, so we don't
-	 * lose any wake events, which cannot be done before the get_futex_key
-	 * of the next key, because it calls get_user_pages, which can sleep.
-	 * Thus, we fetch the list of futexes keys in two steps, by first
-	 * pinning all the memory keys in the futex key, and only then we read
-	 * each key and queue the corresponding futex.
-	 *
-	 * Private futexes doesn't need to recalculate hash in retry, so skip
-	 * get_futex_key() when retrying.
-	 */
-retry:
-	for (i = 0; i < count; i++) {
-		if ((vs[i].w.flags & FUTEX_PRIVATE_FLAG) && retry)
-			continue;
-
-		ret = get_futex_key(u64_to_user_ptr(vs[i].w.uaddr),
-				    !(vs[i].w.flags & FUTEX_PRIVATE_FLAG),
-				    &vs[i].q.key, VERIFY_READ);
-
-		if (unlikely(ret))
-			return ret;
-	}
-
-	set_current_state(TASK_INTERRUPTIBLE);
-
-	for (i = 0; i < count; i++) {
-		u32 __user *uaddr = (u32 __user *)(unsigned long)vs[i].w.uaddr;
-		struct futex_q *q = &vs[i].q;
-		u32 val = (u32)vs[i].w.val;
-
-		hb = queue_lock(q);
-		ret = get_futex_value_locked(&uval, uaddr);
-
-		if (!ret && uval == val) {
-			/*
-			 * The bucket lock can't be held while dealing with the
-			 * next futex. Queue each futex at this moment so hb can
-			 * be unlocked.
-			 */
-			queue_me(q, hb);
-			continue;
-		}
-
-		queue_unlock(hb);
-		__set_current_state(TASK_RUNNING);
-
-		/*
-		 * Even if something went wrong, if we find out that a futex
-		 * was woken, we don't return error and return this index to
-		 * userspace
-		 */
-		*woken = unqueue_multiple(vs, i);
-		if (*woken >= 0)
-			return 1;
-
-		if (ret) {
-			/*
-			 * If we need to handle a page fault, we need to do so
-			 * without any lock and any enqueued futex (otherwise
-			 * we could lose some wakeup). So we do it here, after
-			 * undoing all the work done so far. In success, we
-			 * retry all the work.
-			 */
-			if (get_user(uval, uaddr))
-				return -EFAULT;
-
-			retry = true;
-			goto retry;
-		}
-
-		if (uval != val)
-			return -EWOULDBLOCK;
-	}
-
-	return 0;
-}
-
-/**
- * futex_sleep_multiple - Check sleeping conditions and sleep
- * @vs:    List of futexes to wait for
- * @count: Length of vs
- * @to:    Timeout
- *
- * Sleep if and only if the timeout hasn't expired and no futex on the list has
- * been woken up.
- */
-static void futex_sleep_multiple(struct futex_vector *vs, unsigned int count,
-				 struct hrtimer_sleeper *to)
-{
-	if (to && !to->task)
-		return;
-
-	for (; count; count--, vs++) {
-		if (!READ_ONCE(vs->q.lock_ptr))
-			return;
-	}
-
-	freezable_schedule();
-}
-
-/**
- * futex_wait_multiple - Prepare to wait on and enqueue several futexes
- * @vs:		The list of futexes to wait on
- * @count:	The number of objects
- * @to:		Timeout before giving up and returning to userspace
- *
- * Entry point for the FUTEX_WAIT_MULTIPLE futex operation, this function
- * sleeps on a group of futexes and returns on the first futex that is
- * wake, or after the timeout has elapsed.
- *
- * Return:
- *  - >=0 - Hint to the futex that was awoken
- *  - <0  - On error
- */
-int futex_wait_multiple(struct futex_vector *vs, unsigned int count,
-			struct hrtimer_sleeper *to)
-{
-	int ret, hint = 0;
-
-	if (to)
-		hrtimer_start_expires(&to->timer, HRTIMER_MODE_ABS);
-
-	while (1) {
-		ret = futex_wait_multiple_setup(vs, count, &hint);
-		if (ret) {
-			if (ret > 0) {
-				/* A futex was woken during setup */
-				ret = hint;
-			}
-			return ret;
-		}
-
-		futex_sleep_multiple(vs, count, to);
-
-		__set_current_state(TASK_RUNNING);
-
-		ret = unqueue_multiple(vs, count);
-		if (ret >= 0)
-			return ret;
-
-		if (to && !to->task)
-			return -ETIMEDOUT;
-		else if (signal_pending(current))
-			return -ERESTARTSYS;
-		/*
-		 * The final case is a spurious wakeup, for
-		 * which just retry.
-		 */
-	}
-}
-/* Mask of available flags for each futex in futex_waitv list */
-#define FUTEXV_WAITER_MASK (FUTEX_32 | FUTEX_PRIVATE_FLAG)
-
-/**
- * sys_futex_waitv - Wait on a list of futexes
- * @waiters:    List of futexes to wait on
- * @nr_futexes: Length of futexv
- * @flags:      Flag for timeout (monotonic/realtime)
- * @timeout:	Optional absolute timeout.
- * @clockid:	Clock to be used for the timeout, realtime or monotonic.
- *
- * Given an array of `struct futex_waitv`, wait on each uaddr. The thread wakes
- * if a futex_wake() is performed at any uaddr. The syscall returns immediately
- * if any waiter has *uaddr != val. *timeout is an optional timeout value for
- * the operation. Each waiter has individual flags. The `flags` argument for
- * the syscall should be used solely for specifying the timeout as realtime, if
- * needed. Flags for private futexes, sizes, etc. should be used on the
- * individual flags of each waiter.
- *
- * Returns the array index of one of the woken futexes. No further information
- * is provided: any number of other futexes may also have been woken by the
- * same event, and if more than one futex was woken, the retrned index may
- * refer to any one of them. (It is not necessaryily the futex with the
- * smallest index, nor the one most recently woken, nor...)
- */
-
-SYSCALL_DEFINE5(futex_waitv, struct futex_waitv __user *, waiters,
-		unsigned int, nr_futexes, unsigned int, flags,
-		struct timespec __user *, timeout, clockid_t, clockid)
-{
-	struct hrtimer_sleeper to;
-	struct futex_vector *futexv;
-	struct timespec ts;
-	ktime_t time;
-	int ret;
-
-	/* This syscall supports no flags for now */
-	if (flags)
-		return -EINVAL;
-
-	if (!nr_futexes || nr_futexes > FUTEX_WAITV_MAX || !waiters)
-		return -EINVAL;
-
-	if (timeout) {
-		int flag_clkid = 0, flag_init = 0;
-
-		if (clockid == CLOCK_REALTIME) {
-			flag_clkid = FLAGS_CLOCKRT;
-			flag_init = FUTEX_CLOCK_REALTIME;
-		}
-
-		if (clockid != CLOCK_REALTIME && clockid != CLOCK_MONOTONIC)
-			return -EINVAL;
-
-		if (copy_from_user(&ts, timeout, sizeof(ts)))
-			return -EFAULT;
-
-		if (!timespec_valid(&ts))
-			return -EINVAL;
-		time = timespec_to_ktime(ts);
-
-		hrtimer_init_on_stack(&to.timer, (flag_clkid & FLAGS_CLOCKRT) ?
-				      CLOCK_REALTIME : CLOCK_MONOTONIC,
-				      HRTIMER_MODE_ABS);
-		hrtimer_init_sleeper(&to, current);
-		hrtimer_set_expires_range_ns(&to.timer, time,
-					     current->timer_slack_ns);
-	}
-
-	futexv = kcalloc(nr_futexes, sizeof(*futexv), GFP_KERNEL);
-	if (!futexv)
-		return -ENOMEM;
-
-	ret = futex_parse_waitv(futexv, waiters, nr_futexes);
-	if (!ret)
-		ret = futex_wait_multiple(futexv, nr_futexes, timeout ? &to : NULL);
-
-	if (timeout) {
-		hrtimer_cancel(&to.timer);
-		destroy_hrtimer_on_stack(&to.timer);
-	}
-
-	kfree(futexv);
-	return ret;
-}
-
